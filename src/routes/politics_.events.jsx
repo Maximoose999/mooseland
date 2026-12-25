@@ -1,5 +1,5 @@
 import { createFileRoute } from "@tanstack/react-router";
-import AmberGlow from "@/components/forest/AmberGlow";
+import ForestScene from "@/components/forest/ForestScene";
 import SiteHeader from "@/components/blog/SiteHeader";
 import SectionTabs from "@/components/blog/SectionTabs";
 import RelevantEvents from "@/components/blog/RelevantEvents";
@@ -18,7 +18,7 @@ export const Route = createFileRoute("/politics_/events")({
 function EventsPage() {
   return (
     <>
-      <AmberGlow />
+      <ForestScene />
       <SiteHeader active="politics" />
 
       <main className="relative z-10 mx-auto w-full max-w-5xl px-6 pb-20 pt-28 md:pt-32">
