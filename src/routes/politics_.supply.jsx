@@ -1,7 +1,7 @@
 import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import { ClientOnly, Link, createFileRoute } from "@tanstack/react-router";
 import { Loader2 } from "lucide-react";
-import ForestScene from "@/components/forest/ForestScene";
+import AmberGlow from "@/components/forest/AmberGlow";
 import SiteHeader from "@/components/blog/SiteHeader";
 import RoutePanel from "@/components/supply/RoutePanel";
 import { getArbitrageOpportunities, getSupplyRoute } from "@/lib/server-fns";
@@ -98,7 +98,7 @@ function SupplyPage() {
 
   return (
     <>
-      <ForestScene />
+      <AmberGlow />
       <SiteHeader active="politics" />
 
       <main className="relative z-10 mx-auto w-full max-w-5xl px-6 pb-24 pt-28 md:pt-32">
