@@ -97,25 +97,31 @@ const EVENT_SCHEMA = {
           region: { type: "string" },
           date: { type: "string" },
           summary: { type: "string" },
+          gap: { type: "string" },
+          outlook: { type: "string" },
           source: { type: "string" },
         },
-        required: ["title", "summary"],
+        required: ["title", "summary", "gap", "outlook"],
       },
     },
   },
   required: ["events"],
 };
 
-const EVENT_PROMPT = `You are compiling a short, neutral briefing of the most significant global geopolitical events from the past 7 days. Use web search to find real, current reporting.
+const EVENT_PROMPT = `You are compiling a short geopolitical briefing on global trade and the direction the world economy is moving, written for readers in their late teens and twenties who want to understand where opportunity is shifting. Use web search to find real, current reporting from the past 7 days.
 
-Return between 6 and 10 events, ordered with the most recent and most consequential first. For each event provide:
+Return between 6 and 10 events, ordered with the most consequential first. Prefer events that move trade, capital, energy, food, technology, labour or migration between countries, and skip events that are only domestic politics with no wider economic reach.
+
+For each event provide:
 - title: a factual headline of at most 90 characters, no clickbait
-- region: a short region label such as "Eastern Europe", "Middle East", "East Asia", "Africa", "Latin America", "North America", "Europe" or "South Asia"
+- region: a short region label such as "Eastern Europe", "Middle East", "East Asia", "Southeast Asia", "Africa", "Latin America", "North America", "Europe" or "South Asia"
 - date: the date of the event in YYYY-MM-DD format
-- summary: 2 to 3 sentences describing what happened and why it matters, written plainly and neutrally, with no opinion and no speculation
+- summary: 2 to 3 sentences on what happened and why it matters beyond its own borders, written plainly and neutrally, no opinion and no speculation
+- gap: 2 to 3 sentences naming the concrete difference this opens up and who can act on it: a price gap between markets, a tariff or sanctions shift, a currency or wage gap, a new trade route or corridor, a bottleneck in supply, or a rule that just changed. Say which countries, goods, skills or sectors are on each side of the gap. Describe the gap itself, never a specific trade, purchase or investment to make, and never a predicted return.
+- outlook: 2 to 3 sentences on where this is heading over the next few years and what it means for someone starting out: which skills, industries, languages or places gain and which lose, what gets cheaper or harder to afford, and what to watch next. Plainly and concretely, no predictions of prices, no financial advice.
 - source: the name of the news publication you took it from
 
-Only include events you can verify from reporting. Leave anything uncertain out. Never invent dates, numbers or sources.`;
+Be accurate and sober. Only include events you can verify from reporting, and keep any figure you cite as reported. Leave out anything uncertain. Never invent dates, numbers, sources, or an opportunity that the reporting does not support.`;
 
 function sortEvents(events) {
   return [...events].sort((a, b) => {

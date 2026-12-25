@@ -26,6 +26,20 @@ export default function EventCard({ event }) {
       {event.summary ? (
         <p className="mt-3 font-body text-sm leading-relaxed text-muted-foreground">{event.summary}</p>
       ) : null}
+      {event.gap ? (
+        <div className="mt-5 border-t border-primary/15 pt-4">
+          <p className="font-body text-[0.55rem] uppercase tracking-[0.24em] text-primary/70">The gap</p>
+          <p className="mt-2 font-body text-sm leading-relaxed text-foreground/80">{event.gap}</p>
+        </div>
+      ) : null}
+      {event.outlook ? (
+        <div className="mt-4 border-t border-primary/15 pt-4">
+          <p className="font-body text-[0.55rem] uppercase tracking-[0.24em] text-primary/70">
+            Where it leads
+          </p>
+          <p className="mt-2 font-body text-sm leading-relaxed text-muted-foreground">{event.outlook}</p>
+        </div>
+      ) : null}
       {event.source ? (
         <p className="mt-4 font-body text-[0.6rem] uppercase tracking-[0.22em] text-muted-foreground/60">
           via {event.source}
