@@ -1,6 +1,5 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import ForestScene from "@/components/forest/ForestScene";
-import SiteHeader from "@/components/blog/SiteHeader";
 
 export const Route = createFileRoute("/")({
   head: () => ({
@@ -16,7 +15,6 @@ function HomePage() {
   return (
     <>
       <ForestScene />
-      <SiteHeader />
 
       <main id="top" className="relative z-10">
         <section className="relative flex min-h-[100svh] flex-col items-center justify-center px-6 text-center">
