@@ -46,6 +46,7 @@ export default {
   			border: 'hsl(var(--border))',
   			input: 'hsl(var(--input))',
   			ring: 'hsl(var(--ring))',
+  			electric: 'hsl(var(--electric))',
   			parchment: 'hsl(var(--parchment))',
   			ink: 'hsl(var(--ink))',
   			stone: 'hsl(var(--stone))',

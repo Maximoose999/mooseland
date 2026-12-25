@@ -25,6 +25,7 @@
     --border: 130 25% 18%;
     --input: 130 25% 18%;
     --ring: 35 100% 64%;
+    --electric: 150 100% 50%;
     --radius: 1rem;
 
     --chart-1: 35 100% 64%;
@@ -79,6 +80,7 @@
     --border: 130 25% 18%;
     --input: 130 25% 18%;
     --ring: 35 100% 64%;
+    --electric: 150 100% 52%;
     --sidebar-background: 140 42% 8%;
     --sidebar-foreground: 120 60% 92%;
     --sidebar-primary: 35 100% 64%;
@@ -198,6 +200,18 @@
   }
 }
 
+@keyframes spin-slow {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@keyframes dash-flow {
+  to {
+    stroke-dashoffset: -72;
+  }
+}
+
 @layer components {
   .forest-sky {
     background:
@@ -276,6 +290,14 @@
   .anim-line {
     animation: line-grow 4.5s ease-in-out infinite;
   }
+
+  .anim-spin-slow {
+    animation: spin-slow 26s linear infinite;
+  }
+
+  .anim-flow {
+    animation: dash-flow 3s linear infinite;
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -290,7 +312,9 @@
   .anim-glow,
   .anim-rays,
   .anim-bloom,
-  .anim-line {
+  .anim-line,
+  .anim-spin-slow,
+  .anim-flow {
     animation: none !important;
   }
 }

@@ -2,6 +2,8 @@ import { useEffect, useState } from "react";
 import { RefreshCw } from "lucide-react";
 import OpportunityCard from "@/components/blog/OpportunityCard";
 import MoreButton from "@/components/blog/MoreButton";
+import GlobeButton from "@/components/blog/GlobeButton";
+import SupplyChainDialog from "@/components/blog/SupplyChainDialog";
 import { getArbitrageOpportunities, getMoreOpportunities } from "@/lib/server-fns";
 import { formatTimestamp } from "@/lib/dates";
 
@@ -14,6 +16,7 @@ export default function Opportunities() {
   const [moreLoading, setMoreLoading] = useState(false);
   const [error, setError] = useState("");
   const [moreError, setMoreError] = useState("");
+  const [chainOpen, setChainOpen] = useState(false);
 
   const load = async (force, silent) => {
     if (!silent) {
@@ -109,7 +112,11 @@ export default function Opportunities() {
       )}
 
       {items.length > 0 ? (
-        <MoreButton onClick={loadMore} loading={moreLoading} watch={items.length} />
+        <>
+          <MoreButton onClick={loadMore} loading={moreLoading} watch={items.length} />
+          <GlobeButton onClick={() => setChainOpen(true)} watch={items.length} />
+          <SupplyChainDialog open={chainOpen} onOpenChange={setChainOpen} items={items} />
+        </>
       ) : null}
     </div>
   );
