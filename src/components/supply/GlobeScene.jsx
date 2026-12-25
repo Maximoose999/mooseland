@@ -1,7 +1,6 @@
 import { useEffect, useRef } from "react";
 import * as THREE from "three";
 import { buildWaterMask, routeOceanPath } from "@/lib/ocean-route";
-import { buildCloudTexture, buildGlobeSurface } from "@/lib/globe-surface";
 
 const TEXTURE_URL =
   "https://base44.app/api/apps/6b2dafa22609efae29119015/files/mp/public/6b2dafa22609efae29119015/00cdbd0658b35cb039d280ebc18fa752_earth-blue-marble.jpg";
@@ -16,7 +15,7 @@ const MODE_STYLE = {
 const IDLE_SPIN = 0.3;
 const TWEEN_SECONDS = 3;
 const TWO_PI = Math.PI * 2;
-const MIN_ZOOM = 1.22;
+const MIN_ZOOM = 1.5;
 const MAX_ZOOM = 4.6;
 const FOLLOW_IDLE_MS = 7000;
 
@@ -105,46 +104,9 @@ export default function GlobeScene({ route }) {
     const globe = new THREE.Group();
     scene.add(globe);
 
-    const surfaceTexture = new THREE.CanvasTexture(buildGlobeSurface(null));
-    surfaceTexture.colorSpace = THREE.SRGBColorSpace;
-
-    const material = new THREE.MeshPhongMaterial({
-      map: surfaceTexture,
-      emissive: 0xffffff,
-      emissiveMap: surfaceTexture,
-      emissiveIntensity: 0.32,
-      shininess: 8,
-      specular: 0x0d3b2f,
-    });
+    const material = new THREE.MeshPhongMaterial({ color: 0x16301f, shininess: 14 });
     const sphere = new THREE.Mesh(new THREE.SphereGeometry(1, 64, 64), material);
     globe.add(sphere);
-
-    // A soft drifting cloud shell over the painted map, so the globe breathes.
-    const cloudTexture = new THREE.CanvasTexture(buildCloudTexture());
-    cloudTexture.colorSpace = THREE.SRGBColorSpace;
-    const clouds = new THREE.Mesh(
-      new THREE.SphereGeometry(1.014, 48, 48),
-      new THREE.MeshBasicMaterial({
-        map: cloudTexture,
-        transparent: true,
-        opacity: 0.3,
-        depthWrite: false,
-        blending: THREE.AdditiveBlending,
-      })
-    );
-    clouds.renderOrder = -1;
-    globe.add(clouds);
-
-    const applySurface = (mask) => {
-      const next = new THREE.CanvasTexture(buildGlobeSurface(mask));
-      next.colorSpace = THREE.SRGBColorSpace;
-      next.anisotropy = renderer.capabilities.getMaxAnisotropy();
-      const previous = material.map;
-      material.map = next;
-      material.emissiveMap = next;
-      material.needsUpdate = true;
-      if (previous) previous.dispose();
-    };
 
     const halo = new THREE.Mesh(
       new THREE.SphereGeometry(1.04, 48, 48),
@@ -227,10 +189,6 @@ export default function GlobeScene({ route }) {
     let legModes = [];
     let pointCount = 0;
     let progress = 0;
-    let cargoReady = true;
-    let routeDuration = 18;
-    let routeRadius = 1;
-    let hasAligned = false;
     let shownMode = "";
     let lastPointer = { x: 0, y: 0 };
 
@@ -238,25 +196,19 @@ export default function GlobeScene({ route }) {
     let pinch = null;
     const oceanCache = new Map();
 
-    // A short route would finish before the eye finds it, so the camera moves in
-    // until the route spans at least half of the visible globe.
-    const routeZoom = () => {
-      const base = camera.aspect < 1.2 ? 2.7 : 2.35;
-      if (!curve || routeDuration >= 5) return base;
-      const needed = 1 / Math.cos(clamp(routeRadius * 2, 0.02, 1.35));
-      return clamp(needed, MIN_ZOOM, base);
-    };
+    const routeZoom = () => (camera.aspect < 1.2 ? 2.7 : 2.35);
 
     const loader = new THREE.TextureLoader();
     loader.setCrossOrigin("anonymous");
     loader.load(TEXTURE_URL, (texture) => {
-      // The satellite image is only read for its land/water mask; the globe
-      // itself wears the bright painted surface.
+      texture.colorSpace = THREE.SRGBColorSpace;
+      texture.anisotropy = renderer.capabilities.getMaxAnisotropy();
+      material.map = texture;
+      material.color.set(0xffffff);
+      material.needsUpdate = true;
+
       waterMask = buildWaterMask(texture.image);
-      texture.dispose();
-      if (!waterMask) return;
-      applySurface(waterMask);
-      if (currentRoute) {
+      if (waterMask && currentRoute) {
         const keep = progress;
         drawRoute(currentRoute);
         progress = keep;
@@ -486,16 +438,6 @@ export default function GlobeScene({ route }) {
       legModes = built.modes;
       pointCount = built.points.length;
 
-      // How long the cargo takes, and how wide the route reaches on the sphere:
-      // short hops finish quickly and need a closer camera to be seen.
-      const samples = [];
-      for (let i = 0; i <= 64; i += 1) samples.push(curve.getPoint(i / 64).normalize());
-      let span = 0;
-      for (let i = 1; i < samples.length; i += 1) span += samples[i].angleTo(samples[i - 1]);
-      const middle = samples[32];
-      routeRadius = samples.reduce((max, point) => Math.max(max, point.angleTo(middle)), 0);
-      routeDuration = clamp(span * 11, 3, 30);
-
       const glow = new THREE.Mesh(
         new THREE.TubeGeometry(curve, 280, 0.012, 8, false),
         new THREE.MeshBasicMaterial({ color: 0x39ffb0, transparent: true, opacity: 0.15 })
@@ -528,16 +470,11 @@ export default function GlobeScene({ route }) {
         cargo.visible = false;
         spinning = true;
         zoomTarget = 3.2;
-        cargoReady = true;
         return;
       }
 
       drawRoute(nextRoute);
-      // The cargo waits at the origin until the globe has finished turning to
-      // the route; only the very first route gets the full extra revolution.
-      cargoReady = false;
-      startAlign(routeMid, hasAligned ? 0 : 1);
-      hasAligned = true;
+      startAlign(routeMid, 1);
     };
 
     applyRef.current = applyRoute;
@@ -560,7 +497,6 @@ export default function GlobeScene({ route }) {
       canvas.setPointerCapture?.(event.pointerId);
       tween = null;
       spinning = false;
-      cargoReady = true;
       lastInteraction = Date.now();
 
       if (pointers.size >= 2) {
@@ -641,7 +577,6 @@ export default function GlobeScene({ route }) {
         }
         if (k >= 1) {
           tween = null;
-          cargoReady = true;
           yaw = Math.atan2(Math.sin(yaw), Math.cos(yaw));
         }
       } else if (!dragging && spinning) {
@@ -669,15 +604,12 @@ export default function GlobeScene({ route }) {
 
       halo.material.opacity = 0.055 + Math.sin(elapsed * 0.9) * 0.03;
       aura.material.opacity = 0.032 + Math.sin(elapsed * 0.55 + 1.4) * 0.02;
-      material.emissiveIntensity = 0.3 + Math.sin(elapsed * 0.8 + 0.4) * 0.07;
-      clouds.rotation.y += dt * 0.035;
-      clouds.material.opacity = 0.26 + Math.sin(elapsed * 0.5) * 0.08;
       pollen.rotation.y += dt * 0.05;
       pollen.rotation.x = Math.sin(elapsed * 0.12) * 0.16;
       pollenMaterial.opacity = 0.4 + Math.sin(elapsed * 0.8 + 0.6) * 0.18;
 
       if (curve) {
-        if (cargoReady) progress = (progress + dt / routeDuration) % 1;
+        progress = (progress + dt * 0.055) % 1;
         cargo.position.copy(curve.getPoint(progress)).multiplyScalar(1.018);
         const index = Math.min(
           legOfPoint.length - 1,
@@ -720,9 +652,6 @@ export default function GlobeScene({ route }) {
       sphere.geometry.dispose();
       material.map?.dispose();
       material.dispose();
-      clouds.geometry.dispose();
-      cloudTexture.dispose();
-      clouds.material.dispose();
       halo.geometry.dispose();
       halo.material.dispose();
       aura.geometry.dispose();
