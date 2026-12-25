@@ -96,6 +96,20 @@ export const getArbitrageOpportunities = createServerFn({ method: "POST" })
     return loadOpportunities(context.getBase44().asServiceRole, data?.force === true);
   });
 
+export const getSupplyRoute = createServerFn({ method: "POST" })
+  .validator(
+    z.object({
+      item: z.string().min(1).max(120),
+      cheap_where: z.string().max(160).optional(),
+      dear_where: z.string().max(160).optional(),
+      how: z.string().max(800).optional(),
+    })
+  )
+  .handler(async ({ data, context }) => {
+    const { planSupplyRoute } = await import("@/lib/logistics.server.js");
+    return planSupplyRoute(context.getBase44().asServiceRole, data);
+  });
+
 export const getMoreOpportunities = createServerFn({ method: "POST" })
   .validator(
     z.object({ exclude: z.array(z.string().max(140)).max(80).optional() }).optional()
