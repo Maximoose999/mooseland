@@ -81,3 +81,99 @@ export const reorderEntries = createServerFn({ method: "POST" })
       .asServiceRole.entities.BlogEntry.bulkUpdate(data.ids.map((id, index) => ({ id, order: index })));
     return { ok: true };
   });
+
+const EVENT_CACHE_MS = 1000 * 60 * 20;
+const EVENT_MIN_REFRESH_MS = 1000 * 60 * 2;
+
+const EVENT_SCHEMA = {
+  type: "object",
+  properties: {
+    events: {
+      type: "array",
+      items: {
+        type: "object",
+        properties: {
+          title: { type: "string" },
+          region: { type: "string" },
+          date: { type: "string" },
+          summary: { type: "string" },
+          source: { type: "string" },
+        },
+        required: ["title", "summary"],
+      },
+    },
+  },
+  required: ["events"],
+};
+
+const EVENT_PROMPT = `You are compiling a short, neutral briefing of the most significant global geopolitical events from the past 7 days. Use web search to find real, current reporting.
+
+Return between 6 and 10 events, ordered with the most recent and most consequential first. For each event provide:
+- title: a factual headline of at most 90 characters, no clickbait
+- region: a short region label such as "Eastern Europe", "Middle East", "East Asia", "Africa", "Latin America", "North America", "Europe" or "South Asia"
+- date: the date of the event in YYYY-MM-DD format
+- summary: 2 to 3 sentences describing what happened and why it matters, written plainly and neutrally, with no opinion and no speculation
+- source: the name of the news publication you took it from
+
+Only include events you can verify from reporting. Leave anything uncertain out. Never invent dates, numbers or sources.`;
+
+function sortEvents(events) {
+  return [...events].sort((a, b) => {
+    const left = Date.parse(a?.date);
+    const right = Date.parse(b?.date);
+    if (Number.isNaN(left) && Number.isNaN(right)) return 0;
+    if (Number.isNaN(left)) return 1;
+    if (Number.isNaN(right)) return -1;
+    return right - left;
+  });
+}
+
+function readEventCache(record) {
+  if (!record?.data) return null;
+  try {
+    const parsed = JSON.parse(record.data);
+    return Array.isArray(parsed) && parsed.length ? parsed : null;
+  } catch {
+    return null;
+  }
+}
+
+export const getGeopoliticalEvents = createServerFn({ method: "POST" })
+  .validator(z.object({ force: z.boolean().optional() }).optional())
+  .handler(async ({ data, context }) => {
+    const base44 = context.getBase44().asServiceRole;
+    const stored = await base44.entities.EventFeed.list("-created_date", 1);
+    const record = stored[0];
+    const cachedRaw = readEventCache(record);
+    const cached = cachedRaw ? sortEvents(cachedRaw) : null;
+    const age = record ? Date.now() - new Date(record.fetched_at ?? record.created_date).getTime() : Infinity;
+    const force = data?.force === true;
+
+    if (cached && age < EVENT_CACHE_MS && (!force || age < EVENT_MIN_REFRESH_MS)) {
+      return { events: cached, fetched_at: record.fetched_at ?? record.created_date, cached: true };
+    }
+
+    try {
+      const result = await base44.integrations.Core.InvokeLLM({
+        prompt: EVENT_PROMPT,
+        add_context_from_internet: true,
+        model: "gemini_3_flash",
+        response_json_schema: EVENT_SCHEMA,
+      });
+      const events = sortEvents(Array.isArray(result?.events) ? result.events.slice(0, 12) : []);
+      if (events.length === 0) throw new Error("No events returned.");
+
+      const fetched_at = new Date().toISOString();
+      const previous = await base44.entities.EventFeed.list("-created_date", 20);
+      for (const item of previous) {
+        await base44.entities.EventFeed.delete(item.id);
+      }
+      await base44.entities.EventFeed.create({ data: JSON.stringify(events), fetched_at });
+      return { events, fetched_at, cached: false };
+    } catch {
+      if (cached) {
+        return { events: cached, fetched_at: record.fetched_at ?? record.created_date, cached: true };
+      }
+      return { error: "Could not load the latest events." };
+    }
+  });
