@@ -61,11 +61,6 @@ export default function RelevantEvents() {
         </button>
       </div>
 
-      <p className="mb-6 max-w-2xl font-body text-sm leading-relaxed text-muted-foreground/80">
-        Global trade, price gaps and the direction of travel, read for the difference it opens up and where it
-        leads from here.
-      </p>
-
       {error ? (
         <p className="font-body text-sm text-destructive">{error}</p>
       ) : loading && events.length === 0 ? (

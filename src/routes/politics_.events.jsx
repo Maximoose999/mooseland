@@ -25,10 +25,6 @@ function EventsPage() {
         <h1 className="font-heading text-4xl font-medium tracking-tight text-foreground md:text-5xl">
           Relevant events
         </h1>
-        <p className="mt-3 max-w-xl font-body text-sm leading-relaxed text-muted-foreground">
-          A running read on the latest global geopolitical developments, gathered from reporting on the
-          web.
-        </p>
         <div className="mb-10 mt-8">
           <SectionTabs active="events" />
         </div>
