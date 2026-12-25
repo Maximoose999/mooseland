@@ -43,10 +43,10 @@ export default function OpportunityCard({ item }) {
       </div>
 
       <div className="mt-5 grid gap-4 rounded-[1.2rem] border border-primary/15 bg-background/40 p-4 sm:grid-cols-[1fr_auto_1fr] sm:items-center">
-        <Side label="Cheap there" place={item.cheap_where} price={item.cheap_price} />
+        <Side label="Low" place={item.cheap_where} price={item.cheap_price} />
         <ArrowRight className="mx-auto hidden h-4 w-4 text-primary/50 sm:block" />
         <Side
-          label="Dear there"
+          label="High"
           place={item.dear_where}
           price={item.dear_price}
           align="sm:text-right"

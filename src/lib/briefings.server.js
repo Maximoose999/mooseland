@@ -54,6 +54,7 @@ const OPPORTUNITY_SCHEMA = {
           cheap_price: { type: "string" },
           dear_price: { type: "string" },
           spread: { type: "string" },
+          gap_percent: { type: "number" },
           why: { type: "string" },
           how: { type: "string" },
           catch: { type: "string" },
@@ -66,6 +67,7 @@ const OPPORTUNITY_SCHEMA = {
           "cheap_where",
           "dear_where",
           "spread",
+          "gap_percent",
           "why",
           "how",
           "catch",
@@ -79,7 +81,9 @@ const OPPORTUNITY_SCHEMA = {
 
 const OPPORTUNITY_PROMPT = `You are compiling a short, factual list of arbitrage gaps in the world economy right now: things that are worth materially less in one place than another, where the difference is real enough to act on. Use web search to find real reporting and real quoted prices from the past 60 days.
 
-Return between 5 and 8 gaps, best documented first. Look across commodity and metal prices in different markets, currency and parallel exchange rates, tariff and duty differences, shipping and freight costs on different routes, energy and electricity prices, food and agricultural prices, wage gaps for the same skill in different countries, licensed or subsidised goods, and anything a new trade rule, sanction or corridor has just repriced.
+Only include a gap when the dearer price is at least 50% above the cheaper one. Leave out every smaller difference, however interesting, and return fewer than four gaps rather than include one under that line.
+
+Return between 4 and 8 gaps, best documented first. Look across commodity and metal prices in different markets, currency and parallel exchange rates, tariff and duty differences, shipping and freight costs on different routes, energy and electricity prices, food and agricultural prices, wage gaps for the same skill in different countries, licensed or subsidised goods, and anything a new trade rule, sanction or corridor has just repriced.
 
 For each gap provide:
 - item: what is mispriced, in a few words ("Copper cathode", "Used cars", "Nursing labour", "Argentine peso")
@@ -87,7 +91,8 @@ For each gap provide:
 - dear_where: the market where it is dearer
 - cheap_price: the price there as reported, with currency, unit and month ("$8,940/t, Nov 2026")
 - dear_price: the price there as reported, same format
-- spread: the size of the gap as reported or directly computed ("about 17%", "2.4x")
+- spread: the size of the gap as a percentage of the cheaper price ("about 62%", "3.1x")
+- gap_percent: the same gap as a plain number, the percentage by which the dearer price exceeds the cheaper one ("62")
 - why: 2 to 3 sentences on why the gap exists — the tariff, quota, subsidy, currency control, freight cost, licensing rule, sanctions regime or information lag that keeps the two prices apart
 - how: 2 to 3 sentences on what capturing it actually takes: capital, permits, a buyer and a seller, storage, freight, time, a local partner
 - catch: 1 to 2 sentences on what stops most people: the risk, the cost that eats the spread, the legal limit, or the reason the gap may close first
@@ -99,7 +104,7 @@ Draw the gaps from established outlets and specialist trade press. If you cannot
 
 Prefer gaps a person or a small business could actually reach. Leave out anything that exists only through smuggling, sanctions evasion or an illegal parallel market, and anything that would need state-scale capital or force to hold.
 
-Rules: report only figures you can source, and attribute what the reporting says. Never invent a price, a spread or a source. Never tell the reader to buy, sell, ship or invest in anything, never promise or estimate a return, and never predict where a price will go. Describe the gap and what acting on it would require, nothing more.`;
+Rules: report only figures you can source, and attribute what the reporting says. Name a publication only if it actually appeared in your search results; if you cannot name where a figure came from, leave that gap out. Never invent a price, a spread or a source. Never tell the reader to buy, sell, ship or invest in anything, never promise or estimate a return, and never predict where a price will go. Describe the gap and what acting on it would require, nothing more.`;
 
 function sortEvents(events) {
   return [...events].sort((a, b) => {
@@ -113,6 +118,9 @@ function sortEvents(events) {
 }
 
 const keepOrder = (items) => items;
+
+// A gap only makes the board when the dearer price is at least 50% above the cheaper one.
+const atLeastHalf = (item) => Number(item?.gap_percent) >= 50;
 
 const FEEDS = {
   events: {
@@ -131,6 +139,7 @@ const FEEDS = {
     key: "opportunities",
     prompt: OPPORTUNITY_PROMPT,
     schema: OPPORTUNITY_SCHEMA,
+    filter: atLeastHalf,
     sort: keepOrder,
     limit: 8,
     cacheMs: 1000 * 60 * 45,
@@ -187,7 +196,8 @@ async function load(base44, config, force) {
       response_json_schema: config.schema,
     });
     const list = Array.isArray(result?.[config.key]) ? result[config.key] : [];
-    const items = config.sort(list.slice(0, config.limit));
+    const kept = config.filter ? list.filter(config.filter) : list;
+    const items = config.sort(kept.slice(0, config.limit));
     if (items.length === 0) throw new Error("Nothing returned.");
 
     const fetched_at = await writeFeed(base44, config, items);
