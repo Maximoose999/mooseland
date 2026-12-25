@@ -38,7 +38,11 @@ function SupplyPage() {
     getArbitrageOpportunities({ data: { force: false } })
       .then((result) => {
         if (!alive) return;
-        setItems(result?.opportunities ?? []);
+        setItems(
+          (result?.opportunities ?? []).filter(
+            (entry) => !/electric/i.test(entry.item ?? "")
+          )
+        );
       })
       .catch(() => {
         if (alive) setError("The board is quiet right now.");
