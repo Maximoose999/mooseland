@@ -119,33 +119,48 @@ export default function ForestScene() {
         ))}
       </div>
 
-      {/* Canopy masses rather than shapes: soft rolling foliage in the distance. */}
-      <div className="absolute inset-x-0 bottom-[16vh] h-[44vh] opacity-60 blur-[6px]">
+      {/* A further stand of trees, softened by distance, so the canopy reads deep. */}
+      <div className="absolute inset-x-0 bottom-[16vh] h-[42vh] opacity-55 blur-[3px]">
         <div className="anim-sway-slow h-full w-full" style={{ animationDelay: "-6s" }}>
           <svg
             viewBox="0 0 1440 320"
             preserveAspectRatio="xMidYMax slice"
             className="h-full w-full"
           >
-            <path
-              className="foliage-far"
-              d="M0 320V214C120 214 160 150 240 140c80-10 116 56 190 66 90 12 136-86 230-90 94-4 140 80 220 90 88 12 130-78 224-82 94-4 136 76 216 84 56 6 92 12 120 18v94z"
-            />
+            <g className="foliage-far">
+              <ellipse cx="140" cy="150" rx="150" ry="108" />
+              <ellipse cx="400" cy="120" rx="176" ry="118" />
+              <ellipse cx="700" cy="164" rx="158" ry="104" />
+              <ellipse cx="1000" cy="116" rx="184" ry="122" />
+              <ellipse cx="1290" cy="152" rx="150" ry="106" />
+            </g>
           </svg>
         </div>
       </div>
 
-      <div className="absolute inset-x-0 bottom-0 h-[56vh] blur-[2px]">
+      <div className="absolute inset-x-0 bottom-0 h-[64vh]">
         <div className="anim-sway-slow h-full w-full">
           <svg
-            viewBox="0 0 1440 320"
+            viewBox="0 0 1440 420"
             preserveAspectRatio="xMidYMax slice"
             className="h-full w-full"
           >
-            <path
-              className="foliage-mid"
-              d="M0 320V252c140 0 200-56 300-66 100-10 152 54 240 64 110 12 166-82 270-86 104-4 158 74 246 84 96 12 148-62 244-66 68-3 112 12 140 22v116z"
-            />
+            <g className="foliage-mid">
+              <ellipse cx="92" cy="176" rx="112" ry="86" />
+              <ellipse cx="304" cy="132" rx="142" ry="102" />
+              <ellipse cx="560" cy="212" rx="122" ry="90" />
+              <ellipse cx="820" cy="122" rx="152" ry="106" />
+              <ellipse cx="1082" cy="196" rx="126" ry="92" />
+              <ellipse cx="1332" cy="156" rx="132" ry="96" />
+            </g>
+            <g className="foliage-near">
+              <rect x="86" y="180" width="13" height="240" />
+              <rect x="298" y="140" width="14" height="280" />
+              <rect x="554" y="216" width="12" height="204" />
+              <rect x="814" y="128" width="16" height="292" />
+              <rect x="1076" y="200" width="13" height="220" />
+              <rect x="1326" y="160" width="14" height="260" />
+            </g>
           </svg>
         </div>
       </div>
