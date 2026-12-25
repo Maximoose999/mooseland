@@ -151,7 +151,7 @@ function SupplyPage() {
                 </div>
               ) : null}
               <div className="pointer-events-none absolute bottom-4 right-4 font-body text-[0.55rem] uppercase tracking-[0.2em] text-muted-foreground/50">
-                Drag to turn
+                Drag to turn · scroll or pinch to zoom
               </div>
             </div>
 

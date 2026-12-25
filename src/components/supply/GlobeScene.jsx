@@ -1,5 +1,6 @@
 import { useEffect, useRef } from "react";
 import * as THREE from "three";
+import { buildWaterMask, routeOceanPath } from "@/lib/ocean-route";
 
 const TEXTURE_URL =
   "https://base44.app/api/apps/6b2dafa22609efae29119015/files/mp/public/6b2dafa22609efae29119015/00cdbd0658b35cb039d280ebc18fa752_earth-blue-marble.jpg";
@@ -9,6 +10,10 @@ const MODE_EMOJI = { truck: "🚚", ship: "🚢", plane: "✈️", rail: "🚂" 
 const IDLE_SPIN = 0.3;
 const TWEEN_SECONDS = 3;
 const TWO_PI = Math.PI * 2;
+const MIN_ZOOM = 1.5;
+const MAX_ZOOM = 4.6;
+
+const clamp = (value, lo, hi) => Math.max(lo, Math.min(hi, value));
 
 function toVector(lat, lng, radius = 1) {
   const phi = ((90 - lat) * Math.PI) / 180;
@@ -37,8 +42,7 @@ function emojiTexture(emoji) {
 const isCoord = (point) =>
   Number.isFinite(Number(point?.lat)) && Number.isFinite(Number(point?.lng));
 
-const easeInOut = (t) =>
-  t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
+const easeInOut = (t) => (t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2);
 
 // The yaw and pitch that turn a point on the globe to face the camera.
 function anglesFor(vector) {
@@ -93,16 +97,6 @@ export default function GlobeScene({ route }) {
     );
     globe.add(halo);
 
-    const loader = new THREE.TextureLoader();
-    loader.setCrossOrigin("anonymous");
-    loader.load(TEXTURE_URL, (texture) => {
-      texture.colorSpace = THREE.SRGBColorSpace;
-      texture.anisotropy = renderer.capabilities.getMaxAnisotropy();
-      material.map = texture;
-      material.color.set(0xffffff);
-      material.needsUpdate = true;
-    });
-
     const routeGroup = new THREE.Group();
     globe.add(routeGroup);
 
@@ -123,9 +117,10 @@ export default function GlobeScene({ route }) {
     let spinning = true;
     let tween = null;
     let dragging = false;
-    let pointerId = null;
-    let lastPointer = { x: 0, y: 0 };
-    let restZ = 3.2;
+    let zoomTarget = 3.2;
+    let zoomedByUser = false;
+    let waterMask = null;
+    let currentRoute = null;
     let routeMid = null;
     let curve = null;
     let legOfPoint = [];
@@ -133,8 +128,30 @@ export default function GlobeScene({ route }) {
     let pointCount = 0;
     let progress = 0;
     let shownMode = "";
+    let lastPointer = { x: 0, y: 0 };
+
+    const pointers = new Map();
+    let pinch = null;
+    const oceanCache = new Map();
 
     const routeZoom = () => (camera.aspect < 1.2 ? 2.95 : 2.5);
+
+    const loader = new THREE.TextureLoader();
+    loader.setCrossOrigin("anonymous");
+    loader.load(TEXTURE_URL, (texture) => {
+      texture.colorSpace = THREE.SRGBColorSpace;
+      texture.anisotropy = renderer.capabilities.getMaxAnisotropy();
+      material.map = texture;
+      material.color.set(0xffffff);
+      material.needsUpdate = true;
+
+      waterMask = buildWaterMask(texture.image);
+      if (waterMask && currentRoute) {
+        const keep = progress;
+        drawRoute(currentRoute);
+        progress = keep;
+      }
+    });
 
     const clearRoute = () => {
       while (routeGroup.children.length) {
@@ -155,7 +172,7 @@ export default function GlobeScene({ route }) {
 
       if (!ring) return;
 
-      const halo2 = new THREE.Mesh(
+      const outer = new THREE.Mesh(
         new THREE.RingGeometry(radius * 1.5, radius * 2.2, 28),
         new THREE.MeshBasicMaterial({
           color,
@@ -164,9 +181,18 @@ export default function GlobeScene({ route }) {
           side: THREE.DoubleSide,
         })
       );
-      halo2.position.copy(dot.position);
-      halo2.lookAt(dot.position.clone().multiplyScalar(2));
-      routeGroup.add(halo2);
+      outer.position.copy(dot.position);
+      outer.lookAt(dot.position.clone().multiplyScalar(2));
+      routeGroup.add(outer);
+    };
+
+    const oceanRoute = (from, to) => {
+      if (!waterMask) return null;
+      const key = `${from.lat.toFixed(1)},${from.lng.toFixed(1)}>${to.lat.toFixed(1)},${to.lng.toFixed(1)}`;
+      if (oceanCache.has(key)) return oceanCache.get(key);
+      const found = routeOceanPath(waterMask, from, to);
+      oceanCache.set(key, found);
+      return found;
     };
 
     const buildPath = (nextRoute) => {
@@ -195,6 +221,51 @@ export default function GlobeScene({ route }) {
         }
       };
 
+      const pushOcean = (nodes, mode, legIndex) => {
+        const lift = mode === "ship" ? 0.008 : 0.012;
+        nodes.forEach((node, index) => {
+          if (index === 0 && points.length > 0) return;
+          points.push(toVector(node.lat, node.lng, 1 + lift));
+          legOf.push(legIndex);
+        });
+      };
+
+      // Straight rhumb lines between ocean waypoints, finely enough that the
+      // drawn route hugs the lane instead of bowing across a headland.
+      const densify = (nodes) => {
+        const out = [nodes[0]];
+        for (let i = 1; i < nodes.length; i += 1) {
+          const a = nodes[i - 1];
+          const b = nodes[i];
+          let dLng = b.lng - a.lng;
+          if (dLng > 180) dLng -= 360;
+          if (dLng < -180) dLng += 360;
+          const span = Math.max(Math.abs(b.lat - a.lat), Math.abs(dLng));
+          const steps = Math.min(64, Math.max(1, Math.ceil(span / 0.7)));
+          for (let s = 1; s <= steps; s += 1) {
+            const t = s / steps;
+            out.push({ lat: a.lat + (b.lat - a.lat) * t, lng: a.lng + dLng * t });
+          }
+        }
+        return out;
+      };
+
+      const pushHop = (fromNode, toNode, mode, legIndex) => {
+        if (mode === "ship") {
+          const found = oceanRoute(fromNode, toNode);
+          if (found && found.length > 1) {
+            pushOcean(densify(found), mode, legIndex);
+            return;
+          }
+        }
+        pushArc(
+          toVector(Number(fromNode.lat), Number(fromNode.lng)),
+          toVector(Number(toNode.lat), Number(toNode.lng)),
+          mode,
+          legIndex
+        );
+      };
+
       legs.forEach((leg, index) => {
         modes[index] = leg.mode ?? "truck";
         const nodes = [leg.from, ...(Array.isArray(leg.via) ? leg.via : []), leg.to].filter(
@@ -202,12 +273,7 @@ export default function GlobeScene({ route }) {
         );
         if (nodes.length < 2) return;
         for (let i = 0; i < nodes.length - 1; i += 1) {
-          pushArc(
-            toVector(nodes[i].lat, nodes[i].lng),
-            toVector(nodes[i + 1].lat, nodes[i + 1].lng),
-            modes[index],
-            index
-          );
+          pushHop(nodes[i], nodes[i + 1], modes[index], index);
         }
       });
 
@@ -215,12 +281,7 @@ export default function GlobeScene({ route }) {
         points.length = 0;
         legOf.length = 0;
         modes[0] = legs[0]?.mode ?? "ship";
-        pushArc(
-          toVector(nextRoute.origin.lat, nextRoute.origin.lng),
-          toVector(nextRoute.destination.lat, nextRoute.destination.lng),
-          modes[0],
-          0
-        );
+        pushHop(nextRoute.origin, nextRoute.destination, modes[0], 0);
       }
 
       // Drop repeated points so the curve never gets a degenerate segment.
@@ -239,7 +300,6 @@ export default function GlobeScene({ route }) {
     const startAlign = (vector, extraTurns) => {
       const target = anglesFor(vector);
       const delta = ((target.yaw - yaw) % TWO_PI + TWO_PI) % TWO_PI;
-      restZ = routeZoom();
       tween = {
         t: 0,
         dur: TWEEN_SECONDS,
@@ -247,24 +307,14 @@ export default function GlobeScene({ route }) {
         yawTo: yaw + delta + TWO_PI * extraTurns,
         pitchFrom: pitch,
         pitchTo: target.pitch,
-        zoomFrom: camera.position.z,
-        zoomTo: restZ,
+        zoomFrom: zoomTarget,
+        zoomTo: routeZoom(),
       };
       spinning = false;
     };
 
-    const applyRoute = (nextRoute) => {
+    const drawRoute = (nextRoute) => {
       clearRoute();
-      tween = null;
-
-      if (!nextRoute?.origin || !nextRoute?.destination) {
-        curve = null;
-        routeMid = null;
-        cargo.visible = false;
-        spinning = true;
-        restZ = 3.2;
-        return;
-      }
 
       const origin = toVector(nextRoute.origin.lat, nextRoute.origin.lng);
       const destination = toVector(nextRoute.destination.lat, nextRoute.destination.lng);
@@ -308,33 +358,93 @@ export default function GlobeScene({ route }) {
       progress = 0;
       cargo.visible = true;
       cargo.position.copy(curve.getPoint(0));
+    };
+
+    const applyRoute = (nextRoute) => {
+      tween = null;
+      currentRoute = nextRoute ?? null;
+      zoomedByUser = false;
+
+      if (!nextRoute?.origin || !nextRoute?.destination) {
+        clearRoute();
+        curve = null;
+        routeMid = null;
+        cargo.visible = false;
+        spinning = true;
+        zoomTarget = 3.2;
+        return;
+      }
+
+      drawRoute(nextRoute);
       startAlign(routeMid, 1);
     };
 
     applyRef.current = applyRoute;
 
+    const onWheel = (event) => {
+      event.preventDefault();
+      zoomTarget = clamp(zoomTarget + event.deltaY * 0.0016, MIN_ZOOM, MAX_ZOOM);
+      zoomedByUser = true;
+    };
+
+    const pointerDistance = () => {
+      const points = [...pointers.values()];
+      if (points.length < 2) return 0;
+      return Math.hypot(points[0].x - points[1].x, points[0].y - points[1].y);
+    };
+
     const onPointerDown = (event) => {
-      dragging = true;
+      pointers.set(event.pointerId, { x: event.clientX, y: event.clientY });
+      canvas.setPointerCapture?.(event.pointerId);
       tween = null;
       spinning = false;
-      pointerId = event.pointerId;
+
+      if (pointers.size >= 2) {
+        dragging = false;
+        pinch = { distance: Math.max(1, pointerDistance()), zoom: zoomTarget };
+        return;
+      }
+
+      dragging = true;
       lastPointer = { x: event.clientX, y: event.clientY };
       canvas.style.cursor = "grabbing";
-      canvas.setPointerCapture?.(event.pointerId);
     };
 
     const onPointerMove = (event) => {
-      if (!dragging || event.pointerId !== pointerId) return;
+      if (!pointers.has(event.pointerId)) return;
+      pointers.set(event.pointerId, { x: event.clientX, y: event.clientY });
+
+      if (pinch && pointers.size >= 2) {
+        zoomTarget = clamp(
+          pinch.zoom * (pinch.distance / Math.max(1, pointerDistance())),
+          MIN_ZOOM,
+          MAX_ZOOM
+        );
+        zoomedByUser = true;
+        return;
+      }
+
+      if (!dragging) return;
       yaw += (event.clientX - lastPointer.x) * 0.007;
-      pitch = Math.max(-1.15, Math.min(1.15, pitch + (event.clientY - lastPointer.y) * 0.007));
+      pitch = clamp(pitch + (event.clientY - lastPointer.y) * 0.007, -1.15, 1.15);
       lastPointer = { x: event.clientX, y: event.clientY };
     };
 
-    const endDrag = (event) => {
-      if (event && event.pointerId !== pointerId) return;
+    const endPointer = (event) => {
+      pointers.delete(event.pointerId);
+
+      if (pinch && pointers.size < 2) {
+        pinch = null;
+        if (pointers.size === 1) {
+          const [remaining] = [...pointers.values()];
+          lastPointer = { x: remaining.x, y: remaining.y };
+          dragging = true;
+          return;
+        }
+      }
+
       if (!dragging) return;
       dragging = false;
-      pointerId = null;
       canvas.style.cursor = "grab";
       if (routeMid) startAlign(routeMid, 0);
       else spinning = true;
@@ -342,8 +452,9 @@ export default function GlobeScene({ route }) {
 
     canvas.addEventListener("pointerdown", onPointerDown);
     canvas.addEventListener("pointermove", onPointerMove);
-    canvas.addEventListener("pointerup", endDrag);
-    canvas.addEventListener("pointercancel", endDrag);
+    canvas.addEventListener("pointerup", endPointer);
+    canvas.addEventListener("pointercancel", endPointer);
+    canvas.addEventListener("wheel", onWheel, { passive: false });
 
     let raf = 0;
     const clock = new THREE.Clock();
@@ -358,21 +469,20 @@ export default function GlobeScene({ route }) {
         const eased = easeInOut(k);
         yaw = tween.yawFrom + (tween.yawTo - tween.yawFrom) * eased;
         pitch = tween.pitchFrom + (tween.pitchTo - tween.pitchFrom) * eased;
-        const zoomK = easeInOut(Math.min(1, Math.max(0, (k - 0.16) / 0.84)));
-        camera.position.z = tween.zoomFrom + (tween.zoomTo - tween.zoomFrom) * zoomK;
+        if (!zoomedByUser) {
+          const zoomK = easeInOut(Math.min(1, Math.max(0, (k - 0.16) / 0.84)));
+          zoomTarget = tween.zoomFrom + (tween.zoomTo - tween.zoomFrom) * zoomK;
+        }
         if (k >= 1) {
           tween = null;
           yaw = Math.atan2(Math.sin(yaw), Math.cos(yaw));
-          camera.position.z = restZ;
         }
       } else if (!dragging && spinning) {
         yaw += dt * IDLE_SPIN;
         if (yaw > Math.PI) yaw -= TWO_PI;
-        camera.position.z += (3.2 - camera.position.z) * Math.min(1, dt * 2);
-      } else if (!dragging) {
-        camera.position.z += (restZ - camera.position.z) * Math.min(1, dt * 2);
       }
 
+      camera.position.z += (zoomTarget - camera.position.z) * Math.min(1, dt * 8);
       globe.quaternion.setFromEuler(new THREE.Euler(pitch, yaw, 0, "YXZ"));
       camera.lookAt(0, 0, 0);
 
@@ -400,8 +510,7 @@ export default function GlobeScene({ route }) {
       renderer.setSize(width, height, false);
       camera.aspect = width / height;
       camera.updateProjectionMatrix();
-      restZ = curve ? routeZoom() : 3.2;
-      if (!tween && !dragging) camera.position.z = restZ;
+      if (curve && !zoomedByUser && !tween) zoomTarget = routeZoom();
     };
 
     resize();
@@ -414,8 +523,9 @@ export default function GlobeScene({ route }) {
       observer.disconnect();
       canvas.removeEventListener("pointerdown", onPointerDown);
       canvas.removeEventListener("pointermove", onPointerMove);
-      canvas.removeEventListener("pointerup", endDrag);
-      canvas.removeEventListener("pointercancel", endDrag);
+      canvas.removeEventListener("pointerup", endPointer);
+      canvas.removeEventListener("pointercancel", endPointer);
+      canvas.removeEventListener("wheel", onWheel);
       clearRoute();
       sphere.geometry.dispose();
       material.map?.dispose();
