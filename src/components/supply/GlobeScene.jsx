@@ -17,6 +17,7 @@ const TWEEN_SECONDS = 3;
 const TWO_PI = Math.PI * 2;
 const MIN_ZOOM = 1.5;
 const MAX_ZOOM = 4.6;
+const FOLLOW_IDLE_MS = 7000;
 
 const clamp = (value, lo, hi) => Math.max(lo, Math.min(hi, value));
 
@@ -179,6 +180,7 @@ export default function GlobeScene({ route }) {
     let dragging = false;
     let zoomTarget = 3.2;
     let zoomedByUser = false;
+    let lastInteraction = 0;
     let waterMask = null;
     let currentRoute = null;
     let routeMid = null;
@@ -194,7 +196,7 @@ export default function GlobeScene({ route }) {
     let pinch = null;
     const oceanCache = new Map();
 
-    const routeZoom = () => (camera.aspect < 1.2 ? 2.95 : 2.5);
+    const routeZoom = () => (camera.aspect < 1.2 ? 2.7 : 2.35);
 
     const loader = new THREE.TextureLoader();
     loader.setCrossOrigin("anonymous");
@@ -459,6 +461,7 @@ export default function GlobeScene({ route }) {
       tween = null;
       currentRoute = nextRoute ?? null;
       zoomedByUser = false;
+      lastInteraction = 0;
 
       if (!nextRoute?.origin || !nextRoute?.destination) {
         clearRoute();
@@ -480,6 +483,7 @@ export default function GlobeScene({ route }) {
       event.preventDefault();
       zoomTarget = clamp(zoomTarget + event.deltaY * 0.0016, MIN_ZOOM, MAX_ZOOM);
       zoomedByUser = true;
+      lastInteraction = Date.now();
     };
 
     const pointerDistance = () => {
@@ -493,6 +497,7 @@ export default function GlobeScene({ route }) {
       canvas.setPointerCapture?.(event.pointerId);
       tween = null;
       spinning = false;
+      lastInteraction = Date.now();
 
       if (pointers.size >= 2) {
         dragging = false;
@@ -516,6 +521,7 @@ export default function GlobeScene({ route }) {
           MAX_ZOOM
         );
         zoomedByUser = true;
+        lastInteraction = Date.now();
         return;
       }
 
@@ -523,6 +529,7 @@ export default function GlobeScene({ route }) {
       yaw += (event.clientX - lastPointer.x) * 0.007;
       pitch = clamp(pitch + (event.clientY - lastPointer.y) * 0.007, -1.15, 1.15);
       lastPointer = { x: event.clientX, y: event.clientY };
+      lastInteraction = Date.now();
     };
 
     const endPointer = (event) => {
@@ -541,8 +548,8 @@ export default function GlobeScene({ route }) {
       if (!dragging) return;
       dragging = false;
       canvas.style.cursor = "grab";
-      if (routeMid) startAlign(routeMid, 0);
-      else spinning = true;
+      lastInteraction = Date.now();
+      if (!routeMid) spinning = true;
     };
 
     canvas.addEventListener("pointerdown", onPointerDown);
@@ -575,6 +582,18 @@ export default function GlobeScene({ route }) {
       } else if (!dragging && spinning) {
         yaw += dt * IDLE_SPIN;
         if (yaw > Math.PI) yaw -= TWO_PI;
+      }
+
+      // Keep the moving vehicle in view. A drag or a zoom hands the view to the
+      // reader; after seven undisturbed seconds the camera picks the route back
+      // up and eases the zoom in again.
+      if (!tween && curve && !dragging && Date.now() - lastInteraction > FOLLOW_IDLE_MS) {
+        const target = anglesFor(cargo.position.clone().normalize());
+        const turn = Math.atan2(Math.sin(target.yaw - yaw), Math.cos(target.yaw - yaw));
+        const rate = Math.min(1, dt * 2.2);
+        yaw += turn * rate;
+        pitch += (target.pitch - pitch) * rate;
+        zoomTarget += (routeZoom() - zoomTarget) * Math.min(1, dt * 1.2);
       }
 
       const elapsed = clock.elapsedTime;
