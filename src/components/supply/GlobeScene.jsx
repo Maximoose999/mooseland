@@ -189,6 +189,8 @@ export default function GlobeScene({ route }) {
     let legModes = [];
     let pointCount = 0;
     let progress = 0;
+    let cargoReady = true;
+    let hasSpun = false;
     let shownMode = "";
     let lastPointer = { x: 0, y: 0 };
 
@@ -470,11 +472,17 @@ export default function GlobeScene({ route }) {
         cargo.visible = false;
         spinning = true;
         zoomTarget = 3.2;
+        cargoReady = true;
         return;
       }
 
       drawRoute(nextRoute);
-      startAlign(routeMid, 1);
+      // The cargo waits at the origin until the globe has finished turning to
+      // the route. Only the very first route gets the full extra revolution;
+      // after that the globe turns just enough to face the new route.
+      cargoReady = false;
+      startAlign(routeMid, hasSpun ? 0 : 1);
+      hasSpun = true;
     };
 
     applyRef.current = applyRoute;
@@ -497,6 +505,7 @@ export default function GlobeScene({ route }) {
       canvas.setPointerCapture?.(event.pointerId);
       tween = null;
       spinning = false;
+      cargoReady = true;
       lastInteraction = Date.now();
 
       if (pointers.size >= 2) {
@@ -577,6 +586,7 @@ export default function GlobeScene({ route }) {
         }
         if (k >= 1) {
           tween = null;
+          cargoReady = true;
           yaw = Math.atan2(Math.sin(yaw), Math.cos(yaw));
         }
       } else if (!dragging && spinning) {
@@ -609,7 +619,7 @@ export default function GlobeScene({ route }) {
       pollenMaterial.opacity = 0.4 + Math.sin(elapsed * 0.8 + 0.6) * 0.18;
 
       if (curve) {
-        progress = (progress + dt * 0.055) % 1;
+        if (cargoReady) progress = (progress + dt * 0.055) % 1;
         cargo.position.copy(curve.getPoint(progress)).multiplyScalar(1.018);
         const index = Math.min(
           legOfPoint.length - 1,

@@ -1,6 +1,6 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { ArrowLeft } from "lucide-react";
-import ForestScene from "@/components/forest/ForestScene";
+import AmberGlow from "@/components/forest/AmberGlow";
 import SiteHeader from "@/components/blog/SiteHeader";
 import Opportunities from "@/components/blog/Opportunities";
 
@@ -21,7 +21,7 @@ export const Route = createFileRoute("/politics_/opportunities")({
 function OpportunitiesPage() {
   return (
     <>
-      <ForestScene />
+      <AmberGlow />
       <SiteHeader active="politics" />
 
       <main className="relative z-10 mx-auto w-full max-w-5xl px-6 pb-24 pt-28 md:pt-32">

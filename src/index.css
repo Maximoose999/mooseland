@@ -228,6 +228,22 @@
     background: radial-gradient(closest-side, hsl(var(--forest-glow) / 0.5), transparent 70%);
   }
 
+  .amber-sky {
+    background:
+      radial-gradient(90% 62% at 50% -8%, hsl(var(--primary) / 0.18) 0%, transparent 64%),
+      radial-gradient(130% 90% at 50% 4%, hsl(var(--primary) / 0.1) 0%, transparent 58%),
+      linear-gradient(180deg, hsl(var(--forest-mid)) 0%, hsl(var(--forest-deep)) 60%, hsl(var(--background)) 100%);
+  }
+
+  .amber-glow {
+    background: radial-gradient(
+      closest-side,
+      hsl(var(--primary) / 0.32),
+      hsl(var(--primary) / 0.1) 58%,
+      transparent 74%
+    );
+  }
+
   .forest-ray {
     background: linear-gradient(180deg, hsl(var(--forest-glow) / 0.2), transparent 88%);
     filter: blur(7px);
