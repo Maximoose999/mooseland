@@ -1,4 +1,5 @@
 import { Dialog, DialogContent } from "@/components/ui/dialog";
+import { formatLongDate } from "@/lib/dates";
 
 export default function ReadingDialog({ entry, onOpenChange }) {
   return (
@@ -13,12 +14,7 @@ export default function ReadingDialog({ entry, onOpenChange }) {
               {entry.title}
             </h2>
             <p className="mt-2 font-body text-[0.65rem] uppercase tracking-[0.22em] text-ink/40">
-              {new Date(entry.created_date).toLocaleDateString("en-US", {
-                month: "long",
-                day: "numeric",
-                year: "numeric",
-                timeZone: "UTC",
-              })}
+              {formatLongDate(entry.created_date)}
             </p>
             <div className="mt-6 whitespace-pre-line font-body text-base leading-relaxed text-ink/80">
               {entry.body}

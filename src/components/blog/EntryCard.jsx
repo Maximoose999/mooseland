@@ -1,15 +1,6 @@
 import { ArrowDown, ArrowUp, Pencil, Trash2 } from "lucide-react";
 import { cn } from "@/lib/utils";
-
-function formatDate(value) {
-  if (!value) return "";
-  return new Date(value).toLocaleDateString("en-US", {
-    month: "short",
-    day: "numeric",
-    year: "numeric",
-    timeZone: "UTC",
-  });
-}
+import { formatShortDate } from "@/lib/dates";
 
 export default function EntryCard({
   entry,
@@ -52,7 +43,7 @@ export default function EntryCard({
               stone ? "text-primary/70" : "text-ink/45"
             )}
           >
-            {formatDate(entry.created_date)}
+            {formatShortDate(entry.created_date)}
           </span>
         </div>
         {entry.body ? (
