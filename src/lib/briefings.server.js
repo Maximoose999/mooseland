@@ -81,9 +81,9 @@ const OPPORTUNITY_SCHEMA = {
 
 const OPPORTUNITY_PROMPT = `You are compiling a short, factual list of arbitrage gaps in the world economy right now: things that are worth materially less in one place than another, where the difference is real enough to act on. Use web search to find real reporting and real quoted prices from the past 60 days.
 
-Only include a gap when the dearer price is at least 50% above the cheaper one. Leave out every smaller difference, however interesting, and return fewer than four gaps rather than include one under that line.
+Only include a gap when the dearer price is at least 50% above the cheaper one. Leave out every smaller difference, however interesting, but never drop a gap that clears that line just to keep the list short.
 
-Return between 4 and 8 gaps, best documented first. Look across commodity and metal prices in different markets, currency and parallel exchange rates, tariff and duty differences, shipping and freight costs on different routes, energy and electricity prices, food and agricultural prices, wage gaps for the same skill in different countries, licensed or subsidised goods, and anything a new trade rule, sanction or corridor has just repriced.
+Return between 10 and 14 gaps, best documented first. Look across commodity and metal prices in different markets, currency and parallel exchange rates, tariff and duty differences, shipping and freight costs on different routes, energy and electricity prices, food and agricultural prices, wage gaps for the same skill in different countries, licensed or subsidised goods, and anything a new trade rule, sanction or corridor has just repriced.
 
 For each gap provide:
 - item: what is mispriced, in a few words ("Copper cathode", "Used cars", "Nursing labour", "Argentine peso")
@@ -100,9 +100,9 @@ For each gap provide:
 - horizon: roughly how long the gap is expected to last ("weeks", "3 to 9 months", "years")
 - source: the name of the publication the prices and facts come from, no URL and no headline
 
-Draw the gaps from established outlets and specialist trade press. If you cannot point to a reported figure for a gap in the past 60 days, leave that gap out and return fewer items. Never present a figure as certain when the reporting gives a range or an estimate: say so.
+Draw the gaps from established outlets and specialist trade press, and widen the search as far as the reporting allows: different countries, goods, routes and rules. Include every gap you can point to a reported price for in the past 60 days, and when the reporting gives a range or an estimate rather than a single figure, say so instead of leaving the gap out. Never present a figure as certain when it is not.
 
-Prefer gaps a person or a small business could actually reach. Leave out anything that exists only through smuggling, sanctions evasion or an illegal parallel market, and anything that would need state-scale capital or force to hold.
+Favour gaps a person or a small business could actually reach, but include larger ones when they are well documented. Leave out anything that exists only through smuggling, sanctions evasion or an illegal parallel market, and anything that would need state-scale capital or force to hold.
 
 Rules: report only figures you can source, and attribute what the reporting says. Name a publication only if it actually appeared in your search results; if you cannot name where a figure came from, leave that gap out. Never invent a price, a spread or a source. Never tell the reader to buy, sell, ship or invest in anything, never promise or estimate a return, and never predict where a price will go. Describe the gap and what acting on it would require, nothing more.`;
 
@@ -118,6 +118,28 @@ function sortEvents(events) {
 }
 
 const keepOrder = (items) => items;
+
+// Two names for the same gap ("Rebar" and "Rebar (steel)") compare equal.
+const keyOf = (name) =>
+  String(name ?? "")
+    .toLowerCase()
+    .replace(/\(.*?\)/g, " ")
+    .replace(/[^a-z0-9]+/g, " ")
+    .trim();
+
+const sameGap = (a, b) => a === b || a.startsWith(`${b} `) || b.startsWith(`${a} `);
+
+// A gap already found stays on the board: a new scan adds to what is known
+// rather than replacing it, so nothing that qualified quietly disappears.
+function dedupe(items) {
+  const keys = [];
+  return items.filter((item) => {
+    const key = keyOf(item?.item);
+    if (!key || keys.some((existing) => sameGap(existing, key))) return false;
+    keys.push(key);
+    return true;
+  });
+}
 
 // A gap only makes the board when the dearer price is at least 50% above the cheaper one.
 const atLeastHalf = (item) => Number(item?.gap_percent) >= 50;
@@ -141,7 +163,10 @@ const FEEDS = {
     schema: OPPORTUNITY_SCHEMA,
     filter: atLeastHalf,
     sort: keepOrder,
-    limit: 8,
+    merge: true,
+    target: 8,
+    limit: 14,
+    more: loadMoreOpportunities,
     cacheMs: 1000 * 60 * 45,
     minRefreshMs: 1000 * 60 * 5,
     failure: "Could not load the latest opportunities.",
@@ -197,7 +222,18 @@ async function load(base44, config, force) {
     });
     const list = Array.isArray(result?.[config.key]) ? result[config.key] : [];
     const kept = config.filter ? list.filter(config.filter) : list;
-    const items = config.sort(kept.slice(0, config.limit));
+    let pool = config.merge && cached ? dedupe([...kept, ...cached]) : kept;
+
+    // One scan rarely names every gap above the line, so top the board up with
+    // a second pass that skips what is already known.
+    if (config.more && pool.length < config.target) {
+      const extra = await config
+        .more(base44, pool.map((item) => item.item), config.target - pool.length)
+        .catch(() => []);
+      pool = dedupe([...pool, ...extra]);
+    }
+
+    const items = config.sort(pool).slice(0, config.limit);
     if (items.length === 0) throw new Error("Nothing returned.");
 
     const fetched_at = await writeFeed(base44, config, items);
@@ -238,9 +274,11 @@ Return up to ${count} gaps that meet every rule above.`;
   });
 
   const list = Array.isArray(result?.opportunities) ? result.opportunities : [];
-  const seen = new Set(shown.map((name) => String(name).trim().toLowerCase()));
-  return list
-    .filter(atLeastHalf)
-    .filter((item) => !seen.has(String(item?.item ?? "").trim().toLowerCase()))
+  const seen = shown.map(keyOf);
+  return dedupe(list.filter(atLeastHalf))
+    .filter((item) => {
+      const key = keyOf(item?.item);
+      return !seen.some((existing) => sameGap(existing, key));
+    })
     .slice(0, count);
 }
