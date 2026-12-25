@@ -1,4 +1,8 @@
 import { useEffect, useRef } from "react";
+import { Image } from "@/components/ui/image";
+
+const EDEN_IMAGE =
+  "https://media.base44.com/images/public/6b2dafa22609efae29119015/0a86d4bfe3a9ef1e33f3f4bb75de0377_generated_image.png";
 
 const BLOBS = [
   { left: "-14%", top: "4%", size: "54vh", opacity: 0.55 },
@@ -63,6 +67,26 @@ export default function ForestScene() {
 
       <div className="anim-glow forest-glow absolute left-1/2 top-[-22vh] h-[72vh] w-[72vh] -translate-x-1/2 rounded-full" />
 
+      {/* The garden itself: far off, half dissolved in mist. */}
+      <div
+        className="eden-mist absolute inset-0 opacity-[0.32]"
+        style={{ transform: "translate3d(0, calc(var(--sy, 0) * 0.015px), 0)" }}
+      >
+        <Image
+          src={EDEN_IMAGE}
+          alt=""
+          className="h-full w-full"
+          fittingType="fill"
+          focalPointY={0.45}
+        />
+      </div>
+      <div className="eden-fog absolute inset-0" />
+      <div className="eden-haze anim-fog absolute left-[-10%] top-[30%] h-[44vh] w-[120%]" />
+      <div
+        className="eden-haze anim-fog absolute left-[-10%] top-[54%] h-[34vh] w-[120%]"
+        style={{ animationDelay: "-15s" }}
+      />
+
       <div className="absolute inset-x-0 top-0 h-[90vh] overflow-hidden">
         <div className="anim-rays absolute left-1/2 top-[-18%] h-[120%] w-[80vw] -translate-x-1/2">
           {RAYS.map((ray, i) => (
@@ -93,6 +117,25 @@ export default function ForestScene() {
             }}
           />
         ))}
+      </div>
+
+      {/* A further stand of trees, softened by distance, so the canopy reads deep. */}
+      <div className="absolute inset-x-0 bottom-[16vh] h-[42vh] opacity-55 blur-[3px]">
+        <div className="anim-sway-slow h-full w-full" style={{ animationDelay: "-6s" }}>
+          <svg
+            viewBox="0 0 1440 320"
+            preserveAspectRatio="xMidYMax slice"
+            className="h-full w-full"
+          >
+            <g className="foliage-far">
+              <ellipse cx="140" cy="150" rx="150" ry="108" />
+              <ellipse cx="400" cy="120" rx="176" ry="118" />
+              <ellipse cx="700" cy="164" rx="158" ry="104" />
+              <ellipse cx="1000" cy="116" rx="184" ry="122" />
+              <ellipse cx="1290" cy="152" rx="150" ry="106" />
+            </g>
+          </svg>
+        </div>
       </div>
 
       <div className="absolute inset-x-0 bottom-0 h-[64vh]">

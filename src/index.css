@@ -212,6 +212,18 @@
   }
 }
 
+@keyframes fog-drift {
+  0%,
+  100% {
+    transform: translate3d(-7%, 0, 0) scale(1.04);
+    opacity: 0.3;
+  }
+  50% {
+    transform: translate3d(7%, -2%, 0) scale(1.12);
+    opacity: 0.58;
+  }
+}
+
 @layer components {
   .forest-sky {
     background:
@@ -242,6 +254,33 @@
       hsl(var(--primary) / 0.1) 58%,
       transparent 74%
     );
+  }
+
+  .eden-mist {
+    -webkit-mask-image: linear-gradient(180deg, transparent 0%, black 16%, black 74%, transparent 100%);
+    mask-image: linear-gradient(180deg, transparent 0%, black 16%, black 74%, transparent 100%);
+  }
+
+  .eden-fog {
+    background:
+      radial-gradient(72% 46% at 50% 60%, hsl(var(--forest-far) / 0.5), transparent 74%),
+      linear-gradient(
+        180deg,
+        hsl(var(--forest-mid) / 0.82) 0%,
+        hsl(var(--forest-mid) / 0.24) 34%,
+        hsl(var(--forest-deep) / 0.74) 100%
+      );
+  }
+
+  .eden-haze {
+    background: linear-gradient(
+      96deg,
+      transparent 0%,
+      hsl(var(--forest-far) / 0.32) 44%,
+      hsl(var(--pollen) / 0.06) 58%,
+      transparent 100%
+    );
+    filter: blur(26px);
   }
 
   .forest-ray {
@@ -314,6 +353,10 @@
   .anim-flow {
     animation: dash-flow 3s linear infinite;
   }
+
+  .anim-fog {
+    animation: fog-drift 36s ease-in-out infinite;
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -330,7 +373,8 @@
   .anim-bloom,
   .anim-line,
   .anim-spin-slow,
-  .anim-flow {
+  .anim-flow,
+  .anim-fog {
     animation: none !important;
   }
 }
