@@ -95,3 +95,17 @@ export const getArbitrageOpportunities = createServerFn({ method: "POST" })
     const { loadOpportunities } = await import("@/lib/briefings.server.js");
     return loadOpportunities(context.getBase44().asServiceRole, data?.force === true);
   });
+
+export const getMoreOpportunities = createServerFn({ method: "POST" })
+  .validator(
+    z.object({ exclude: z.array(z.string().max(140)).max(80).optional() }).optional()
+  )
+  .handler(async ({ data, context }) => {
+    const { loadMoreOpportunities } = await import("@/lib/briefings.server.js");
+    const opportunities = await loadMoreOpportunities(
+      context.getBase44().asServiceRole,
+      data?.exclude ?? [],
+      10
+    );
+    return { opportunities };
+  });

@@ -1,7 +1,8 @@
 import { useEffect, useState } from "react";
 import { RefreshCw } from "lucide-react";
 import OpportunityCard from "@/components/blog/OpportunityCard";
-import { getArbitrageOpportunities } from "@/lib/server-fns";
+import MoreButton from "@/components/blog/MoreButton";
+import { getArbitrageOpportunities, getMoreOpportunities } from "@/lib/server-fns";
 import { formatTimestamp } from "@/lib/dates";
 
 const REFRESH_EVERY_MS = 1000 * 60 * 30;
@@ -10,7 +11,9 @@ export default function Opportunities() {
   const [items, setItems] = useState([]);
   const [fetchedAt, setFetchedAt] = useState(null);
   const [loading, setLoading] = useState(true);
+  const [moreLoading, setMoreLoading] = useState(false);
   const [error, setError] = useState("");
+  const [moreError, setMoreError] = useState("");
 
   const load = async (force, silent) => {
     if (!silent) {
@@ -27,6 +30,26 @@ export default function Opportunities() {
       if (!silent) setError("The board is quiet right now. Try again in a moment.");
     } finally {
       if (!silent) setLoading(false);
+    }
+  };
+
+  const loadMore = async () => {
+    setMoreLoading(true);
+    setMoreError("");
+    try {
+      const result = await getMoreOpportunities({
+        data: { exclude: items.map((entry) => entry.item) },
+      });
+      const extra = result?.opportunities ?? [];
+      if (extra.length === 0) {
+        setMoreError("No further gaps above 50% right now. Refresh to scan again.");
+        return;
+      }
+      setItems((current) => [...current, ...extra]);
+    } catch {
+      setMoreError("Could not reach the board. Try again in a moment.");
+    } finally {
+      setMoreLoading(false);
     }
   };
 
@@ -79,8 +102,13 @@ export default function Opportunities() {
           {items.map((item, index) => (
             <OpportunityCard key={`${item.item}-${index}`} item={item} />
           ))}
+          {moreError ? (
+            <p className="font-body text-sm text-muted-foreground/70">{moreError}</p>
+          ) : null}
         </div>
       )}
+
+      {items.length > 0 ? <MoreButton onClick={loadMore} loading={moreLoading} /> : null}
     </div>
   );
 }

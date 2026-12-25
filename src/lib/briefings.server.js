@@ -217,3 +217,30 @@ async function load(base44, config, force) {
 export const loadEvents = (base44, force = false) => load(base44, FEEDS.events, force);
 export const loadOpportunities = (base44, force = false) =>
   load(base44, FEEDS.opportunities, force);
+
+// Further gaps beyond the ones already on the board: same rules, minus the
+// cache, and never a repeat of what the reader is already looking at.
+export async function loadMoreOpportunities(base44, exclude = [], count = 10) {
+  const shown = exclude.filter(Boolean).slice(0, 60);
+  const prompt = shown.length
+    ? `${OPPORTUNITY_PROMPT}
+
+Already on the board, so do not repeat these or anything close to them: ${shown.join("; ")}. Return up to ${count} further gaps that meet every rule above.`
+    : `${OPPORTUNITY_PROMPT}
+
+Return up to ${count} gaps that meet every rule above.`;
+
+  const result = await base44.integrations.Core.InvokeLLM({
+    prompt,
+    add_context_from_internet: true,
+    model: "gemini_3_flash",
+    response_json_schema: OPPORTUNITY_SCHEMA,
+  });
+
+  const list = Array.isArray(result?.opportunities) ? result.opportunities : [];
+  const seen = new Set(shown.map((name) => String(name).trim().toLowerCase()));
+  return list
+    .filter(atLeastHalf)
+    .filter((item) => !seen.has(String(item?.item ?? "").trim().toLowerCase()))
+    .slice(0, count);
+}
