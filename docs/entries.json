@@ -1,0 +1,30 @@
+[
+  {
+    "title": "The Quiet Machinery",
+    "body": "Power rarely announces itself. It arrives as procedure, as paperwork, as the reasonable tone of a man who has already decided.\n\nThe vote is the loud part. Everything that made the vote inevitable happened quietly, months earlier, in rooms with no cameras.",
+    "section": "politics",
+    "order": 0,
+    "created_date": "2026-12-24T23:54:21.342000"
+  },
+  {
+    "title": "What the Maps Forget",
+    "body": "Every border is a story someone won. The lines are tidy; the ground beneath them is not.\n\nI keep coming back to how much of politics is just agreeing on where to draw the edge of the page.",
+    "section": "politics",
+    "order": 1,
+    "created_date": "2026-12-24T23:54:21.342000"
+  },
+  {
+    "title": "The Lantern Keeper",
+    "body": "The year the river froze twice, the keeper of the north lantern began writing down every ship he failed to save.\n\nHis ledger had room for two hundred names. By spring it held three.",
+    "section": "stories",
+    "order": 0,
+    "created_date": "2026-12-24T23:54:21.342000"
+  },
+  {
+    "title": "The Cartographer's Daughter",
+    "body": "Her father drew coastlines he had never walked. She walked them all, and came back with a different map, and never told him which of the two was true.",
+    "section": "stories",
+    "order": 1,
+    "created_date": "2026-12-24T23:54:21.342000"
+  }
+]
