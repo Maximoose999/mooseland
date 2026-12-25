@@ -108,7 +108,9 @@ export default function Opportunities() {
         </div>
       )}
 
-      {items.length > 0 ? <MoreButton onClick={loadMore} loading={moreLoading} /> : null}
+      {items.length > 0 ? (
+        <MoreButton onClick={loadMore} loading={moreLoading} watch={items.length} />
+      ) : null}
     </div>
   );
 }
