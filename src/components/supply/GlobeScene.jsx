@@ -5,7 +5,12 @@ import { buildWaterMask, routeOceanPath } from "@/lib/ocean-route";
 const TEXTURE_URL =
   "https://base44.app/api/apps/6b2dafa22609efae29119015/files/mp/public/6b2dafa22609efae29119015/00cdbd0658b35cb039d280ebc18fa752_earth-blue-marble.jpg";
 
-const MODE_EMOJI = { truck: "🚚", ship: "🚢", plane: "✈️", rail: "🚂" };
+const MODE_STYLE = {
+  truck: { emoji: "🚚", color: "#ffb247" },
+  ship: { emoji: "🚢", color: "#39ffb0" },
+  plane: { emoji: "✈️", color: "#bfe9ff" },
+  rail: { emoji: "🚂", color: "#d8c6ff" },
+};
 
 const IDLE_SPIN = 0.3;
 const TWEEN_SECONDS = 3;
@@ -25,15 +30,31 @@ function toVector(lat, lng, radius = 1) {
   );
 }
 
-function emojiTexture(emoji) {
+function badgeTexture(emoji, color) {
   const canvas = document.createElement("canvas");
   canvas.width = 128;
   canvas.height = 128;
   const ctx = canvas.getContext("2d");
-  ctx.font = "84px 'Apple Color Emoji', 'Segoe UI Emoji', 'Noto Color Emoji', serif";
+
+  const glow = ctx.createRadialGradient(64, 64, 16, 64, 64, 62);
+  glow.addColorStop(0, `${color}70`);
+  glow.addColorStop(1, `${color}00`);
+  ctx.fillStyle = glow;
+  ctx.fillRect(0, 0, 128, 128);
+
+  ctx.beginPath();
+  ctx.arc(64, 64, 40, 0, Math.PI * 2);
+  ctx.fillStyle = "rgba(6, 20, 12, 0.82)";
+  ctx.fill();
+  ctx.lineWidth = 6;
+  ctx.strokeStyle = color;
+  ctx.stroke();
+
+  ctx.font = "50px 'Apple Color Emoji', 'Segoe UI Emoji', 'Noto Color Emoji', serif";
   ctx.textAlign = "center";
   ctx.textBaseline = "middle";
-  ctx.fillText(emoji, 64, 72);
+  ctx.fillText(emoji, 64, 66);
+
   const texture = new THREE.CanvasTexture(canvas);
   texture.colorSpace = THREE.SRGBColorSpace;
   return texture;
@@ -97,18 +118,57 @@ export default function GlobeScene({ route }) {
     );
     globe.add(halo);
 
+    // Breathing outer aura, so the globe reads as alive rather than static.
+    const aura = new THREE.Mesh(
+      new THREE.SphereGeometry(1.1, 40, 40),
+      new THREE.MeshBasicMaterial({
+        color: 0x2bd98f,
+        transparent: true,
+        opacity: 0.04,
+        side: THREE.BackSide,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+      })
+    );
+    globe.add(aura);
+
+    // Drifting pollen around the globe, like the forest petals.
+    const pollenCount = 160;
+    const pollenPositions = new Float32Array(pollenCount * 3);
+    for (let i = 0; i < pollenCount; i += 1) {
+      const radius = 1.07 + Math.random() * 0.34;
+      const phi = Math.acos(2 * Math.random() - 1);
+      const theta = Math.random() * Math.PI * 2;
+      pollenPositions[i * 3] = radius * Math.sin(phi) * Math.cos(theta);
+      pollenPositions[i * 3 + 1] = radius * Math.cos(phi);
+      pollenPositions[i * 3 + 2] = radius * Math.sin(phi) * Math.sin(theta);
+    }
+    const pollenGeometry = new THREE.BufferGeometry();
+    pollenGeometry.setAttribute("position", new THREE.BufferAttribute(pollenPositions, 3));
+    const pollenMaterial = new THREE.PointsMaterial({
+      color: 0x9bffd6,
+      size: 0.016,
+      transparent: true,
+      opacity: 0.55,
+      depthWrite: false,
+      sizeAttenuation: true,
+    });
+    const pollen = new THREE.Points(pollenGeometry, pollenMaterial);
+    scene.add(pollen);
+
     const routeGroup = new THREE.Group();
     globe.add(routeGroup);
 
     const modeMaps = {};
-    Object.entries(MODE_EMOJI).forEach(([mode, emoji]) => {
-      modeMaps[mode] = emojiTexture(emoji);
+    Object.entries(MODE_STYLE).forEach(([mode, style]) => {
+      modeMaps[mode] = badgeTexture(style.emoji, style.color);
     });
 
     const cargo = new THREE.Sprite(
       new THREE.SpriteMaterial({ map: modeMaps.truck, transparent: true, depthWrite: false })
     );
-    cargo.scale.set(0.14, 0.14, 1);
+    cargo.scale.set(0.115, 0.115, 1);
+    cargo.renderOrder = 8;
     cargo.visible = false;
     globe.add(cargo);
 
@@ -251,13 +311,6 @@ export default function GlobeScene({ route }) {
       };
 
       const pushHop = (fromNode, toNode, mode, legIndex) => {
-        if (mode === "ship") {
-          const found = oceanRoute(fromNode, toNode);
-          if (found && found.length > 1) {
-            pushOcean(densify(found), mode, legIndex);
-            return;
-          }
-        }
         pushArc(
           toVector(Number(fromNode.lat), Number(fromNode.lng)),
           toVector(Number(toNode.lat), Number(toNode.lng)),
@@ -266,22 +319,53 @@ export default function GlobeScene({ route }) {
         );
       };
 
+      // A sea leg is drawn only along water: each waypoint hop is routed over
+      // ocean, and if one hop has no water route the leg is re-routed end to
+      // end instead of cutting across a continent.
+      const shipLegRoute = (nodes) => {
+        const hops = [];
+        for (let i = 0; i < nodes.length - 1; i += 1) {
+          const found = oceanRoute(nodes[i], nodes[i + 1]);
+          if (!found || found.length < 2) {
+            hops.length = 0;
+            break;
+          }
+          hops.push(found);
+        }
+        if (hops.length) return hops.flat();
+        const whole = oceanRoute(nodes[0], nodes[nodes.length - 1]);
+        return whole && whole.length > 1 ? whole : null;
+      };
+
       legs.forEach((leg, index) => {
-        modes[index] = leg.mode ?? "truck";
+        const mode = leg.mode ?? "truck";
+        modes[index] = mode;
         const nodes = [leg.from, ...(Array.isArray(leg.via) ? leg.via : []), leg.to].filter(
           isCoord
         );
         if (nodes.length < 2) return;
+
+        if (mode === "ship" && waterMask) {
+          const sea = shipLegRoute(nodes);
+          if (sea) pushOcean(densify(sea), mode, index);
+          return;
+        }
+
         for (let i = 0; i < nodes.length - 1; i += 1) {
-          pushHop(nodes[i], nodes[i + 1], modes[index], index);
+          pushHop(nodes[i], nodes[i + 1], mode, index);
         }
       });
 
       if (points.length < 2) {
         points.length = 0;
         legOf.length = 0;
-        modes[0] = legs[0]?.mode ?? "ship";
-        pushHop(nextRoute.origin, nextRoute.destination, modes[0], 0);
+        const mode = legs[0]?.mode ?? "ship";
+        modes[0] = mode;
+        const direct = mode === "ship" ? oceanRoute(nextRoute.origin, nextRoute.destination) : null;
+        if (direct && direct.length > 1) pushOcean(densify(direct), mode, 0);
+        else if (mode !== "ship" || !waterMask) {
+          pushHop(nextRoute.origin, nextRoute.destination, mode, 0);
+        }
       }
 
       // Drop repeated points so the curve never gets a degenerate segment.
@@ -293,6 +377,17 @@ export default function GlobeScene({ route }) {
         cleanPoints.push(point);
         cleanLegs.push(legOf[index]);
       });
+
+      if (cleanPoints.length < 2) {
+        return {
+          points: [
+            toVector(Number(nextRoute.origin.lat), Number(nextRoute.origin.lng)),
+            toVector(Number(nextRoute.destination.lat), Number(nextRoute.destination.lng)),
+          ],
+          legOf: [0, 0],
+          modes,
+        };
+      }
 
       return { points: cleanPoints, legOf: cleanLegs, modes };
     };
@@ -482,13 +577,21 @@ export default function GlobeScene({ route }) {
         if (yaw > Math.PI) yaw -= TWO_PI;
       }
 
+      const elapsed = clock.elapsedTime;
+
       camera.position.z += (zoomTarget - camera.position.z) * Math.min(1, dt * 8);
       globe.quaternion.setFromEuler(new THREE.Euler(pitch, yaw, 0, "YXZ"));
       camera.lookAt(0, 0, 0);
 
+      halo.material.opacity = 0.055 + Math.sin(elapsed * 0.9) * 0.03;
+      aura.material.opacity = 0.032 + Math.sin(elapsed * 0.55 + 1.4) * 0.02;
+      pollen.rotation.y += dt * 0.05;
+      pollen.rotation.x = Math.sin(elapsed * 0.12) * 0.16;
+      pollenMaterial.opacity = 0.4 + Math.sin(elapsed * 0.8 + 0.6) * 0.18;
+
       if (curve) {
         progress = (progress + dt * 0.055) % 1;
-        cargo.position.copy(curve.getPoint(progress));
+        cargo.position.copy(curve.getPoint(progress)).multiplyScalar(1.018);
         const index = Math.min(
           legOfPoint.length - 1,
           Math.floor(progress * Math.max(1, pointCount - 1))
@@ -532,6 +635,10 @@ export default function GlobeScene({ route }) {
       material.dispose();
       halo.geometry.dispose();
       halo.material.dispose();
+      aura.geometry.dispose();
+      aura.material.dispose();
+      pollenGeometry.dispose();
+      pollenMaterial.dispose();
       cargo.material.dispose();
       Object.values(modeMaps).forEach((texture) => texture.dispose());
       renderer.dispose();

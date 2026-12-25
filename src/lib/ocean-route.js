@@ -5,7 +5,7 @@
 const GRID_W = 720;
 const GRID_H = 360;
 const MAX_ITERATIONS = 200000;
-const MAX_DETOUR = 2.6;
+const MAX_DETOUR = 3;
 
 const clamp = (value, lo, hi) => Math.max(lo, Math.min(hi, value));
 const wrapX = (x) => ((x % GRID_W) + GRID_W) % GRID_W;
@@ -134,15 +134,19 @@ export function buildWaterMask(image) {
       hist[Math.round(value) + 255] += 1;
     }
 
-    const threshold = otsu(hist, total) - 255;
-    const water = new Uint8Array(total);
-    for (let i = 0; i < total; i += 1) {
-      water[i] = blueness[i] > threshold ? 1 : 0;
+    // The automatic split is tried first; the fixed thresholds are there in
+    // case the texture's colour balance shifts the histogram.
+    const candidates = [otsu(hist, total) - 255, 8, 20, 34];
+    for (let c = 0; c < candidates.length; c += 1) {
+      const water = new Uint8Array(total);
+      for (let i = 0; i < total; i += 1) {
+        water[i] = blueness[i] > candidates[c] ? 1 : 0;
+      }
+      STRAITS.forEach((strait) => carve(water, strait.from, strait.to, 1));
+      if (plausible(water)) return water;
     }
 
-    STRAITS.forEach((strait) => carve(water, strait.from, strait.to, 1));
-
-    return plausible(water) ? water : null;
+    return null;
   } catch {
     return null;
   }
@@ -268,9 +272,7 @@ function cellDistance(a, b) {
   return Math.hypot(dx * stepX, b.y - a.y);
 }
 
-// Returns an ocean-only path between two places, or null when it cannot be
-// found (the caller then draws a plain arc).
-export function routeOceanPath(mask, from, to) {
+function search(mask, from, to) {
   if (!mask || !from || !to) return null;
 
   const start = nearestWater(mask, toCell(Number(from.lat), Number(from.lng)));
@@ -356,4 +358,26 @@ export function routeOceanPath(mask, from, to) {
   if (direct > 0 && length > direct * MAX_DETOUR) return null;
 
   return simplified.map((cell) => ({ lat: cellLat(cell.y), lng: cellLng(cell.x) }));
+}
+
+// Opens the coastal land cells so a narrow strait the coarse mask closed can
+// still be threaded, rather than falling back to a line over a continent.
+function relax(mask) {
+  const out = mask.slice();
+  for (let y = 1; y < GRID_H - 1; y += 1) {
+    for (let x = 0; x < GRID_W; x += 1) {
+      if (mask[y * GRID_W + x]) continue;
+      if (isCoastal(mask, x, y)) out[y * GRID_W + x] = 1;
+    }
+  }
+  return out;
+}
+
+// Returns an ocean-only path between two places, or null when it cannot be
+// found (the caller then draws a plain arc).
+export function routeOceanPath(mask, from, to) {
+  if (!mask || !from || !to) return null;
+  const strict = search(mask, from, to);
+  if (strict) return strict;
+  return search(relax(mask), from, to);
 }
