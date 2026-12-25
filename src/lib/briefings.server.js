@@ -62,49 +62,41 @@ const OPPORTUNITY_SCHEMA = {
           horizon: { type: "string" },
           source: { type: "string" },
         },
-        required: [
-          "item",
-          "cheap_where",
-          "dear_where",
-          "spread",
-          "gap_percent",
-          "why",
-          "how",
-          "catch",
-          "source",
-        ],
+        required: ["item", "cheap_where", "dear_where", "gap_percent"],
       },
     },
   },
   required: ["opportunities"],
 };
 
-const OPPORTUNITY_PROMPT = `You are compiling a short, factual list of arbitrage gaps in the world economy right now: things that are worth materially less in one place than another, where the difference is real enough to act on. Use web search to find real reporting and real quoted prices from the past 60 days.
+const OPPORTUNITY_PROMPT = `You are compiling a list of arbitrage gaps in the world economy right now: things that are worth materially less in one place than another, where the difference is real enough to act on. Use web search to find real reporting and real quoted prices from the past 60 days.
 
 Only include a gap when the dearer price is at least 50% above the cheaper one. Leave out every smaller difference, however interesting, but never drop a gap that clears that line just to keep the list short.
 
-Return between 10 and 14 gaps, best documented first. Look across commodity and metal prices in different markets, currency and parallel exchange rates, tariff and duty differences, shipping and freight costs on different routes, energy and electricity prices, food and agricultural prices, wage gaps for the same skill in different countries, licensed or subsidised goods, and anything a new trade rule, sanction or corridor has just repriced.
+Return between 8 and 12 gaps, best documented first, looking across commodity and metal prices in different markets, currency and parallel exchange rates, tariff and duty differences, shipping and freight costs on different routes, energy and electricity prices, food and agricultural prices, wage gaps for the same skill in different countries, licensed or subsidised goods, and anything a new trade rule, sanction or corridor has just repriced.
 
-For each gap provide:
+Keep the list varied: at most one gap for the same good, spread across different regions and different kinds of gap, so the reader sees the widest picture rather than the same trade several times.
+
+For each gap provide, keeping every text field to one or two sentences:
 - item: what is mispriced, in a few words ("Copper cathode", "Used cars", "Nursing labour", "Argentine peso")
 - cheap_where: the market where it is cheaper, with the country named
 - dear_where: the market where it is dearer
-- cheap_price: the price there as reported, with currency, unit and month ("$8,940/t, Nov 2026")
+- cheap_price: the price there as reported, with currency, unit and month
 - dear_price: the price there as reported, same format
 - spread: the size of the gap as a percentage of the cheaper price ("about 62%", "3.1x")
 - gap_percent: the same gap as a plain number, the percentage by which the dearer price exceeds the cheaper one ("62")
-- why: 2 to 3 sentences on why the gap exists — the tariff, quota, subsidy, currency control, freight cost, licensing rule, sanctions regime or information lag that keeps the two prices apart
-- how: 2 to 3 sentences on what capturing it actually takes: capital, permits, a buyer and a seller, storage, freight, time, a local partner
-- catch: 1 to 2 sentences on what stops most people: the risk, the cost that eats the spread, the legal limit, or the reason the gap may close first
-- leverage: 1 to 2 sentences on how holding or controlling this flow converts into influence — who depends on it, who sets the rule, who can withhold it
+- why: why the gap exists — the tariff, quota, subsidy, currency control, freight cost, licensing rule, sanctions regime or information lag that keeps the two prices apart
+- how: what capturing it actually takes: capital, permits, a buyer and a seller, storage, freight, time, a local partner
+- catch: what stops most people: the risk, the cost that eats the spread, the legal limit, or the reason the gap may close first
+- leverage: how holding or controlling this flow converts into influence
 - horizon: roughly how long the gap is expected to last ("weeks", "3 to 9 months", "years")
 - source: the name of the publication the prices and facts come from, no URL and no headline
 
-Draw the gaps from established outlets and specialist trade press, and widen the search as far as the reporting allows: different countries, goods, routes and rules. Include every gap you can point to a reported price for in the past 60 days, and when the reporting gives a range or an estimate rather than a single figure, say so instead of leaving the gap out. Never present a figure as certain when it is not.
+Draw the gaps from established outlets and specialist trade press, and widen the search as far as the reporting allows: different countries, goods, routes and rules. Include every gap you can point to a reported price for in the past 60 days, and when the reporting gives a range or an estimate rather than a single figure, say so instead of leaving the gap out.
 
 Favour gaps a person or a small business could actually reach, but include larger ones when they are well documented. Leave out anything that exists only through smuggling, sanctions evasion or an illegal parallel market, and anything that would need state-scale capital or force to hold.
 
-Rules: report only figures you can source, and attribute what the reporting says. Name a publication only if it actually appeared in your search results; if you cannot name where a figure came from, leave that gap out. Never invent a price, a spread or a source. Never tell the reader to buy, sell, ship or invest in anything, never promise or estimate a return, and never predict where a price will go. Describe the gap and what acting on it would require, nothing more.`;
+Rules: never invent a price, a spread or a source, and name a publication only if it actually appeared in your search results. Never tell the reader to buy, sell, ship or invest in anything, never promise or estimate a return, and never predict where a price will go.`;
 
 function sortEvents(events) {
   return [...events].sort((a, b) => {
@@ -129,14 +121,19 @@ const keyOf = (name) =>
 
 const sameGap = (a, b) => a === b || a.startsWith(`${b} `) || b.startsWith(`${a} `);
 
+// The same good moving between the same two markets is one gap, however it is
+// worded. The same good between different markets is a different gap.
+const pairKey = (item) =>
+  [item?.item, item?.cheap_where, item?.dear_where].map(keyOf).join("|");
+
 // A gap already found stays on the board: a new scan adds to what is known
 // rather than replacing it, so nothing that qualified quietly disappears.
 function dedupe(items) {
-  const keys = [];
+  const keys = new Set();
   return items.filter((item) => {
-    const key = keyOf(item?.item);
-    if (!key || keys.some((existing) => sameGap(existing, key))) return false;
-    keys.push(key);
+    const key = pairKey(item);
+    if (key === "||" || keys.has(key)) return false;
+    keys.add(key);
     return true;
   });
 }
@@ -225,11 +222,12 @@ async function load(base44, config, force) {
     let pool = config.merge && cached ? dedupe([...kept, ...cached]) : kept;
 
     // One scan rarely names every gap above the line, so top the board up with
-    // a second pass that skips what is already known.
-    if (config.more && pool.length < config.target) {
+    // further passes that skip what is already known.
+    for (let pass = 0; config.more && pool.length < config.target && pass < 3; pass += 1) {
       const extra = await config
         .more(base44, pool.map((item) => item.item), config.target - pool.length)
         .catch(() => []);
+      if (!extra.length) break;
       pool = dedupe([...pool, ...extra]);
     }
 
