@@ -36,3 +36,16 @@ export function formatLongDate(value) {
   if (!date) return "";
   return `${MONTHS_LONG[date.month - 1]} ${date.day}, ${date.year}`;
 }
+
+export function formatTimestamp(value, timeZone = "America/Los_Angeles") {
+  if (!value) return "";
+  const parsed = new Date(value);
+  if (Number.isNaN(parsed.getTime())) return "";
+  return parsed.toLocaleString("en-US", {
+    month: "short",
+    day: "numeric",
+    hour: "numeric",
+    minute: "2-digit",
+    timeZone,
+  });
+}

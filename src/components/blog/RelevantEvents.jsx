@@ -2,19 +2,9 @@ import { useEffect, useState } from "react";
 import { RefreshCw } from "lucide-react";
 import EventCard from "@/components/blog/EventCard";
 import { getGeopoliticalEvents } from "@/lib/server-fns";
+import { formatTimestamp } from "@/lib/dates";
 
-function formatStamp(value) {
-  if (!value) return "";
-  const parsed = new Date(value);
-  if (Number.isNaN(parsed.getTime())) return "";
-  return parsed.toLocaleString("en-US", {
-    month: "short",
-    day: "numeric",
-    hour: "numeric",
-    minute: "2-digit",
-    timeZone: "America/Los_Angeles",
-  });
-}
+const REFRESH_EVERY_MS = 1000 * 60 * 10;
 
 export default function RelevantEvents() {
   const [events, setEvents] = useState([]);
@@ -22,23 +12,33 @@ export default function RelevantEvents() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
 
-  const load = async (force) => {
-    setLoading(true);
-    setError("");
+  const load = async (force, silent) => {
+    if (!silent) {
+      setLoading(true);
+      setError("");
+    }
     try {
       const result = await getGeopoliticalEvents({ data: { force: Boolean(force) } });
       if (result?.error) throw new Error(result.error);
       setEvents(result?.events ?? []);
       setFetchedAt(result?.fetched_at ?? null);
+      setError("");
     } catch {
-      setError("The wire is quiet right now. Try again in a moment.");
+      if (!silent) setError("The wire is quiet right now. Try again in a moment.");
     } finally {
-      setLoading(false);
+      if (!silent) setLoading(false);
     }
   };
 
   useEffect(() => {
-    load(false);
+    load(false, false);
+    const timer = setInterval(() => load(false, true), REFRESH_EVERY_MS);
+    const onFocus = () => load(false, true);
+    window.addEventListener("focus", onFocus);
+    return () => {
+      clearInterval(timer);
+      window.removeEventListener("focus", onFocus);
+    };
   }, []);
 
   return (
@@ -48,12 +48,12 @@ export default function RelevantEvents() {
           {loading
             ? "Reading the wire…"
             : fetchedAt
-              ? `Updated ${formatStamp(fetchedAt)}`
+              ? `Updated ${formatTimestamp(fetchedAt)}`
               : "Live briefing"}
         </p>
         <button
           type="button"
-          onClick={() => load(true)}
+          onClick={() => load(true, false)}
           disabled={loading}
           className="flex items-center gap-2 rounded-full border border-primary/40 px-4 py-2 font-body text-[0.6rem] uppercase tracking-[0.2em] text-primary transition hover:bg-primary/15 disabled:opacity-50"
         >

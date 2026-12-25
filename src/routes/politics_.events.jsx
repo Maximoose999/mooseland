@@ -3,6 +3,7 @@ import ForestScene from "@/components/forest/ForestScene";
 import SiteHeader from "@/components/blog/SiteHeader";
 import SectionTabs from "@/components/blog/SectionTabs";
 import RelevantEvents from "@/components/blog/RelevantEvents";
+import OpportunityButton from "@/components/blog/OpportunityButton";
 
 export const Route = createFileRoute("/politics_/events")({
   head: () => ({
@@ -34,6 +35,8 @@ function EventsPage() {
 
         <RelevantEvents />
       </main>
+
+      <OpportunityButton />
     </>
   );
 }

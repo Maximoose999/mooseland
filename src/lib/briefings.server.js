@@ -1,0 +1,209 @@
+// Shared server-only briefing logic: the live geopolitical feed and the
+// arbitrage opportunities feed. Both work the same way — a cached snapshot in
+// an entity, rebuilt from web reporting when it goes stale.
+
+const EVENT_SCHEMA = {
+  type: "object",
+  properties: {
+    events: {
+      type: "array",
+      items: {
+        type: "object",
+        properties: {
+          title: { type: "string" },
+          region: { type: "string" },
+          date: { type: "string" },
+          summary: { type: "string" },
+          gap: { type: "string" },
+          outlook: { type: "string" },
+          source: { type: "string" },
+        },
+        required: ["title", "summary", "gap", "outlook"],
+      },
+    },
+  },
+  required: ["events"],
+};
+
+const EVENT_PROMPT = `You are compiling a short geopolitical briefing on global trade and the direction the world economy is moving, written for readers in their late teens and twenties who want to understand where opportunity is shifting. Use web search to find real, current reporting from the past 7 days.
+
+Return between 6 and 10 events, ordered with the most consequential first. Prefer events that move trade, capital, energy, food, technology, labour or migration between countries, and skip events that are only domestic politics with no wider economic reach.
+
+For each event provide:
+- title: a factual headline of at most 90 characters, no clickbait
+- region: a short region label such as "Eastern Europe", "Middle East", "East Asia", "Southeast Asia", "Africa", "Latin America", "North America", "Europe" or "South Asia"
+- date: the date of the event in YYYY-MM-DD format
+- summary: 2 to 3 sentences on what happened and why it matters beyond its own borders, written plainly and neutrally, no opinion and no speculation
+- gap: 2 to 3 sentences naming the concrete difference this opens up and who can act on it: a price gap between markets, a tariff or sanctions shift, a currency or wage gap, a new trade route or corridor, a bottleneck in supply, or a rule that just changed. Say which countries, goods, skills or sectors are on each side of the gap. Describe the gap itself, never a specific trade, purchase or investment to make, and never a predicted return.
+- outlook: 2 to 3 sentences on where this is heading over the next few years and what it means for someone starting out: which skills, industries, languages or places gain and which lose, what gets cheaper or harder to afford, and what to watch next. Plainly and concretely, no predictions of prices, no financial advice.
+- source: the name of the news publication you took it from
+
+Be accurate and sober. Only include events you can verify from reporting, and keep any figure you cite as reported. Leave out anything uncertain. Never invent dates, numbers, sources, or an opportunity that the reporting does not support.`;
+
+const OPPORTUNITY_SCHEMA = {
+  type: "object",
+  properties: {
+    opportunities: {
+      type: "array",
+      items: {
+        type: "object",
+        properties: {
+          item: { type: "string" },
+          cheap_where: { type: "string" },
+          dear_where: { type: "string" },
+          cheap_price: { type: "string" },
+          dear_price: { type: "string" },
+          spread: { type: "string" },
+          why: { type: "string" },
+          how: { type: "string" },
+          catch: { type: "string" },
+          leverage: { type: "string" },
+          horizon: { type: "string" },
+          source: { type: "string" },
+        },
+        required: [
+          "item",
+          "cheap_where",
+          "dear_where",
+          "spread",
+          "why",
+          "how",
+          "catch",
+          "source",
+        ],
+      },
+    },
+  },
+  required: ["opportunities"],
+};
+
+const OPPORTUNITY_PROMPT = `You are compiling a short, factual list of arbitrage gaps in the world economy right now: things that are worth materially less in one place than another, where the difference is real enough to act on. Use web search to find real reporting and real quoted prices from the past 60 days.
+
+Return between 5 and 8 gaps, best documented first. Look across commodity and metal prices in different markets, currency and parallel exchange rates, tariff and duty differences, shipping and freight costs on different routes, energy and electricity prices, food and agricultural prices, wage gaps for the same skill in different countries, licensed or subsidised goods, and anything a new trade rule, sanction or corridor has just repriced.
+
+For each gap provide:
+- item: what is mispriced, in a few words ("Copper cathode", "Used cars", "Nursing labour", "Argentine peso")
+- cheap_where: the market where it is cheaper, with the country named
+- dear_where: the market where it is dearer
+- cheap_price: the price there as reported, with currency, unit and month ("$8,940/t, Nov 2026")
+- dear_price: the price there as reported, same format
+- spread: the size of the gap as reported or directly computed ("about 17%", "2.4x")
+- why: 2 to 3 sentences on why the gap exists — the tariff, quota, subsidy, currency control, freight cost, licensing rule, sanctions regime or information lag that keeps the two prices apart
+- how: 2 to 3 sentences on what capturing it actually takes: capital, permits, a buyer and a seller, storage, freight, time, a local partner
+- catch: 1 to 2 sentences on what stops most people: the risk, the cost that eats the spread, the legal limit, or the reason the gap may close first
+- leverage: 1 to 2 sentences on how holding or controlling this flow converts into influence — who depends on it, who sets the rule, who can withhold it
+- horizon: roughly how long the gap is expected to last ("weeks", "3 to 9 months", "years")
+- source: the name of the publication the prices and facts come from, no URL and no headline
+
+Draw the gaps from established outlets and specialist trade press. If you cannot point to a reported figure for a gap in the past 60 days, leave that gap out and return fewer items. Never present a figure as certain when the reporting gives a range or an estimate: say so.
+
+Prefer gaps a person or a small business could actually reach. Leave out anything that exists only through smuggling, sanctions evasion or an illegal parallel market, and anything that would need state-scale capital or force to hold.
+
+Rules: report only figures you can source, and attribute what the reporting says. Never invent a price, a spread or a source. Never tell the reader to buy, sell, ship or invest in anything, never promise or estimate a return, and never predict where a price will go. Describe the gap and what acting on it would require, nothing more.`;
+
+function sortEvents(events) {
+  return [...events].sort((a, b) => {
+    const left = Date.parse(a?.date);
+    const right = Date.parse(b?.date);
+    if (Number.isNaN(left) && Number.isNaN(right)) return 0;
+    if (Number.isNaN(left)) return 1;
+    if (Number.isNaN(right)) return -1;
+    return right - left;
+  });
+}
+
+const keepOrder = (items) => items;
+
+const FEEDS = {
+  events: {
+    entity: "EventFeed",
+    key: "events",
+    prompt: EVENT_PROMPT,
+    schema: EVENT_SCHEMA,
+    sort: sortEvents,
+    limit: 12,
+    cacheMs: 1000 * 60 * 20,
+    minRefreshMs: 1000 * 60 * 2,
+    failure: "Could not load the latest events.",
+  },
+  opportunities: {
+    entity: "OpportunityFeed",
+    key: "opportunities",
+    prompt: OPPORTUNITY_PROMPT,
+    schema: OPPORTUNITY_SCHEMA,
+    sort: keepOrder,
+    limit: 8,
+    cacheMs: 1000 * 60 * 45,
+    minRefreshMs: 1000 * 60 * 5,
+    failure: "Could not load the latest opportunities.",
+  },
+};
+
+function readCache(record) {
+  if (!record?.data) return null;
+  try {
+    const parsed = JSON.parse(record.data);
+    return Array.isArray(parsed) && parsed.length ? parsed : null;
+  } catch {
+    return null;
+  }
+}
+
+function ageOf(record) {
+  if (!record) return Infinity;
+  return Date.now() - new Date(record.fetched_at ?? record.created_date).getTime();
+}
+
+async function writeFeed(base44, config, items) {
+  const fetched_at = new Date().toISOString();
+  const previous = await base44.entities[config.entity].list("-created_date", 20);
+  for (const record of previous) {
+    await base44.entities[config.entity].delete(record.id);
+  }
+  await base44.entities[config.entity].create({ data: JSON.stringify(items), fetched_at });
+  return fetched_at;
+}
+
+async function load(base44, config, force) {
+  const stored = await base44.entities[config.entity].list("-created_date", 1);
+  const record = stored[0];
+  const raw = readCache(record);
+  const cached = raw ? config.sort(raw) : null;
+  const age = ageOf(record);
+
+  if (cached && age < config.cacheMs && (!force || age < config.minRefreshMs)) {
+    return {
+      [config.key]: cached,
+      fetched_at: record.fetched_at ?? record.created_date,
+      cached: true,
+    };
+  }
+
+  try {
+    const result = await base44.integrations.Core.InvokeLLM({
+      prompt: config.prompt,
+      add_context_from_internet: true,
+      model: "gemini_3_flash",
+      response_json_schema: config.schema,
+    });
+    const list = Array.isArray(result?.[config.key]) ? result[config.key] : [];
+    const items = config.sort(list.slice(0, config.limit));
+    if (items.length === 0) throw new Error("Nothing returned.");
+
+    const fetched_at = await writeFeed(base44, config, items);
+    return { [config.key]: items, fetched_at, cached: false };
+  } catch {
+    if (cached) {
+      return {
+        [config.key]: cached,
+        fetched_at: record.fetched_at ?? record.created_date,
+        cached: true,
+      };
+    }
+    return { error: config.failure };
+  }
+}
+
+export const loadEvents = (base44, force = false) => load(base44, FEEDS.events, force);
+export const loadOpportunities = (base44, force = false) =>
+  load(base44, FEEDS.opportunities, force);
